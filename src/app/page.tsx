@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   apiFetch,
   ApiUnauthorizedError,
+  ASSIST_CHANGED_EVENT,
   formatShortDateTimeId,
   getModeLabel,
   JOB_STATUS_META,
@@ -25,36 +26,43 @@ export default function HomeDashboardPage() {
   const [trends, setTrends] = useState<TrendNoteDto[]>([]);
   const [filter, setFilter] = useState<FilterTab>('all');
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const [profileRes, jobsRes, trendsRes] = await Promise.all([
-          apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
-          apiFetch<{ jobs: ContentJobDto[] }>('/api/jobs?limit=25'),
-          apiFetch<{ trends: TrendNoteDto[] }>('/api/trends'),
-        ]);
-        if (!active) return;
-        setProfile(profileRes.profile);
-        setJobs(jobsRes.jobs ?? []);
-        setTrends(trendsRes.trends ?? []);
-      } catch (err) {
-        if (!active) return;
-        if (err instanceof ApiUnauthorizedError) {
-          router.replace('/login');
-          return;
-        }
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Gagal memuat beranda kreator.',
-        );
-      } finally {
-        if (active) setLoading(false);
+  const loadDashboard = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const [profileRes, jobsRes, trendsRes] = await Promise.all([
+        apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
+        apiFetch<{ jobs: ContentJobDto[] }>('/api/jobs?limit=25'),
+        apiFetch<{ trends: TrendNoteDto[] }>('/api/trends'),
+      ]);
+      setProfile(profileRes.profile);
+      setJobs(jobsRes.jobs ?? []);
+      setTrends(trendsRes.trends ?? []);
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        router.replace('/login');
+        return;
       }
-    })();
-    return () => {
-      active = false;
-    };
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memuat beranda kreator.',
+      );
+    } finally {
+      setLoading(false);
+    }
   }, [router]);
+
+  useEffect(() => {
+    void loadDashboard();
+  }, [loadDashboard]);
+
+  useEffect(() => {
+    const onAssistChanged = () => {
+      void loadDashboard();
+    };
+    window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    return () => {
+      window.removeEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    };
+  }, [loadDashboard]);
 
   const filteredJobs = useMemo(() => {
     if (filter === 'all') return jobs;
@@ -174,7 +182,7 @@ export default function HomeDashboardPage() {
             </h2>
             <Link
               href="/settings#trends"
-              className="text-xs font-semibold text-[#E11D48] hover:underline"
+              className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[#E11D48] hover:underline"
             >
               Kelola
             </Link>
@@ -218,7 +226,7 @@ export default function HomeDashboardPage() {
               key={tab.key}
               type="button"
               onClick={() => setFilter(tab.key)}
-              className={`min-h-[40px] shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`min-h-[44px] shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
                 filter === tab.key
                   ? 'border-[#18181B] bg-[#18181B] text-white'
                   : 'border-[#E7E5E4] bg-white text-[#57534E] hover:text-[#18181B]'

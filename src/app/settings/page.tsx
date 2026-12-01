@@ -496,7 +496,7 @@ export default function SettingsPage() {
           </h2>
           <Link
             href="/onboarding"
-            className="text-xs font-semibold text-[#E11D48] hover:underline"
+            className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[#E11D48] hover:underline"
           >
             Panduan Ulang
           </Link>
@@ -721,7 +721,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={handleCopyCommand}
-                    className="min-h-[36px] rounded-lg bg-rose-50 px-3 py-1 text-xs font-semibold text-[#E11D48] hover:bg-rose-100"
+                    className="min-h-[44px] rounded-lg bg-rose-50 px-3.5 py-2 text-xs font-semibold text-[#E11D48] hover:bg-rose-100"
                   >
                     {copiedCommand ? 'Tersalin' : 'Salin'}
                   </button>
@@ -993,7 +993,7 @@ export default function SettingsPage() {
                       type="button"
                       disabled={deletingTrendId === t.id}
                       onClick={() => void handleDeleteTrend(t.id)}
-                      className="min-h-[40px] shrink-0 rounded-lg border border-[#E7E5E4] bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      className="min-h-[44px] shrink-0 rounded-lg border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                     >
                       {deletingTrendId === t.id ? '...' : 'Hapus'}
                     </button>

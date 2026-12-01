@@ -6,6 +6,7 @@ import {
   apiFetch,
   ApiUnauthorizedError,
   ASSET_TYPE_OPTIONS,
+  ASSIST_CHANGED_EVENT,
   formatShortDateTimeId,
   getAssetTypeLabel,
   type AssetTypeValue,
@@ -58,6 +59,19 @@ export default function AssetsPage() {
 
   useEffect(() => {
     void loadAssets();
+  }, [loadAssets]);
+
+  useEffect(() => {
+    const onAssistChanged = () => {
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      setConfirmDeleteId(null);
+      void loadAssets();
+    };
+    window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    return () => {
+      window.removeEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    };
   }, [loadAssets]);
 
   const filteredAssets = useMemo(() => {
@@ -339,7 +353,7 @@ export default function AssetsPage() {
           <button
             type="button"
             onClick={() => setFilterType('all')}
-            className={`min-h-[40px] shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+            className={`min-h-[44px] shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
               filterType === 'all'
                 ? 'border-[#18181B] bg-[#18181B] text-white'
                 : 'border-[#E7E5E4] bg-white text-[#57534E]'
@@ -352,7 +366,7 @@ export default function AssetsPage() {
               key={opt.value}
               type="button"
               onClick={() => setFilterType(opt.value)}
-              className={`min-h-[40px] shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
+              className={`min-h-[44px] shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
                 filterType === opt.value
                   ? 'border-[#18181B] bg-[#18181B] text-white'
                   : 'border-[#E7E5E4] bg-white text-[#57534E]'

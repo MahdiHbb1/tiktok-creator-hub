@@ -98,6 +98,7 @@ export interface AssistStatusDto {
   targetName: string | null;
   expiresAtIso: string | null;
   optInCreators: OptInCreatorDto[];
+  clearedStaleSession?: boolean;
 }
 
 export const CREATOR_MODE_OPTIONS: ReadonlyArray<{

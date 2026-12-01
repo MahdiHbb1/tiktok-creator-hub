@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
 import {
   apiFetch,
   ApiUnauthorizedError,
+  ASSIST_CHANGED_EVENT,
   AUDIO_MODE_OPTIONS,
   CREATOR_MODE_OPTIONS,
   getModeLabel,
@@ -55,12 +56,19 @@ export default function OnboardingPage() {
   const [timezone, setTimezone] = useState('Asia/Jakarta');
   const [allowAdminAssist, setAllowAdminAssist] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
+  const loadProfile = useCallback(
+    async (resetDraftFields = false) => {
+      setErrorMsg(null);
+      if (resetDraftFields) {
+        setStep(1);
+        setNiche('');
+        setTargetAudience('');
+        setTone(TONE_PRESETS[0]);
+        setSampleText('');
+        setRawNotes('');
+      }
       try {
         const data = await apiFetch<ProfileApiResponse>('/api/creator/profile');
-        if (!active) return;
         const p = data.profile;
         setDisplayName(p.display_name || '');
         setDefaultMode(p.default_mode);
@@ -71,7 +79,6 @@ export default function OnboardingPage() {
         setAlreadyCompleted(p.onboarding_completed);
         setIsAdminAssist(Boolean(data.assist?.isAdminAssist));
       } catch (err) {
-        if (!active) return;
         if (err instanceof ApiUnauthorizedError) {
           router.replace('/login');
           return;
@@ -80,13 +87,25 @@ export default function OnboardingPage() {
           err instanceof Error ? err.message : 'Gagal memuat profil kreator.',
         );
       } finally {
-        if (active) setLoading(false);
+        setLoading(false);
       }
-    })();
-    return () => {
-      active = false;
+    },
+    [router],
+  );
+
+  useEffect(() => {
+    void loadProfile(false);
+  }, [loadProfile]);
+
+  useEffect(() => {
+    const onAssistChanged = () => {
+      void loadProfile(true);
     };
-  }, [router]);
+    window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    return () => {
+      window.removeEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    };
+  }, [loadProfile]);
 
   const handleNextFromStep1 = () => {
     if (!displayName.trim()) {

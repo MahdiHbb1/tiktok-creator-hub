@@ -144,6 +144,7 @@ export async function GET(req: Request): Promise<NextResponse> {
         targetName,
         expiresAtIso,
         optInCreators,
+        clearedStaleSession: shouldClearAssistCookie,
       },
       {
         status: 200,

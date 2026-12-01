@@ -29,22 +29,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     (p) => pathname === p || pathname?.startsWith(`${p}/`),
   );
 
-  const fetchAssistState = useCallback(async () => {
-    if (isAuthPage) {
-      setAssistState({
-        isAdminAssist: false,
-        targetName: '',
-        expiresAtIso: null,
-      });
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/admin/assist', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!res.ok) {
+  const fetchAssistState = useCallback(
+    async (trigger: 'route' | 'event' = 'route') => {
+      if (isAuthPage) {
         setAssistState({
           isAdminAssist: false,
           targetName: '',
@@ -52,32 +39,51 @@ export function AppShell({ children }: { children: ReactNode }) {
         });
         return;
       }
-      const data = (await res.json()) as AssistStatusDto;
-      if (data.isAdminAssist && data.targetName) {
-        setAssistState({
-          isAdminAssist: true,
-          targetName: data.targetName,
-          expiresAtIso: data.expiresAtIso,
+
+      try {
+        const res = await fetch('/api/admin/assist', {
+          credentials: 'same-origin',
+          cache: 'no-store',
         });
-      } else {
-        setAssistState({
-          isAdminAssist: false,
-          targetName: '',
-          expiresAtIso: null,
-        });
+        if (!res.ok) {
+          setAssistState({
+            isAdminAssist: false,
+            targetName: '',
+            expiresAtIso: null,
+          });
+          return;
+        }
+        const data = (await res.json()) as AssistStatusDto;
+        if (data.isAdminAssist && data.targetName) {
+          setAssistState({
+            isAdminAssist: true,
+            targetName: data.targetName,
+            expiresAtIso: data.expiresAtIso,
+          });
+        } else {
+          setAssistState({
+            isAdminAssist: false,
+            targetName: '',
+            expiresAtIso: null,
+          });
+        }
+        if (trigger === 'route' && data.clearedStaleSession) {
+          notifyAssistStateChanged();
+        }
+      } catch {
+        // Ignore transient network errors when refreshing banner status.
       }
-    } catch {
-      // Ignore transient network errors when refreshing banner status.
-    }
-  }, [isAuthPage]);
+    },
+    [isAuthPage],
+  );
 
   useEffect(() => {
-    void fetchAssistState();
+    void fetchAssistState('route');
   }, [fetchAssistState, pathname]);
 
   useEffect(() => {
     const onAssistChanged = () => {
-      void fetchAssistState();
+      void fetchAssistState('event');
     };
     window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
     return () => {

@@ -151,14 +151,20 @@ export async function PATCH(req: Request): Promise<NextResponse> {
       );
     }
 
+    const defaultPublishMode =
+      body.default_publish_mode ?? body.defaultPublishMode;
+    if (defaultPublishMode !== undefined && ctx.isAdminAssist) {
+      throw new ForbiddenError(
+        'Mode publikasi default hanya dapat diubah oleh pemilik akun.',
+      );
+    }
+
     const displayName = body.display_name ?? body.displayName;
     const onboardingCompleted =
       body.onboarding_completed ?? body.onboardingCompleted;
     const defaultMode = body.default_mode ?? body.defaultMode;
     const defaultAudioMode =
       body.default_audio_mode ?? body.defaultAudioMode;
-    const defaultPublishMode =
-      body.default_publish_mode ?? body.defaultPublishMode;
     const dailyBriefTime = body.daily_brief_time ?? body.dailyBriefTime;
     const voiceId = body.voice_id ?? body.voiceId;
     const explicitDna = body.dna_markdown ?? body.dnaMarkdown;

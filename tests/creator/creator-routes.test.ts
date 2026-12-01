@@ -649,7 +649,7 @@ describe('creator & trends API routes', () => {
     expect(getBody.profile.buffer_token_enc).toBeUndefined();
   });
 
-  it('allows Admin Assist profile/DNA edits with audit_logs while blocking allow_admin_assist toggle', async () => {
+  it('allows Admin Assist profile/DNA edits with audit_logs while blocking allow_admin_assist and default_publish_mode changes', async () => {
     const assistCookie = cookieForAdminAssist();
 
     const toggleAttempt = await profilePatch(
@@ -660,6 +660,30 @@ describe('creator & trends API routes', () => {
       }),
     );
     expect(toggleAttempt.status).toBe(403);
+
+    const publishModeSnakeAttempt = await profilePatch(
+      new Request('https://app.example.test/api/creator/profile', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: assistCookie },
+        body: JSON.stringify({
+          default_publish_mode: 'auto_publish',
+          display_name: 'Should Not Update',
+        }),
+      }),
+    );
+    expect(publishModeSnakeAttempt.status).toBe(403);
+
+    const publishModeCamelAttempt = await profilePatch(
+      new Request('https://app.example.test/api/creator/profile', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: assistCookie },
+        body: JSON.stringify({ defaultPublishMode: 'auto_publish' }),
+      }),
+    );
+    expect(publishModeCamelAttempt.status).toBe(403);
+    expect(state.creators.get(CREATOR_1)?.default_publish_mode).toBe('notify_me');
+    expect(state.creators.get(CREATOR_1)?.display_name).toBe('Ibu Sari');
+    expect(state.auditLogs).toHaveLength(0);
 
     const dnaEdit = await profilePatch(
       new Request('https://app.example.test/api/creator/profile', {

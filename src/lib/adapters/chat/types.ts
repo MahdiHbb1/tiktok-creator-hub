@@ -95,6 +95,7 @@ export interface ActiveDraftState {
 export interface ActiveDraftPatch {
   draftId?: string;
   claimIfNull?: boolean;
+  replaceStatusMessageId?: number;
   textNote?: string;
   referenceUrl?: string;
   voiceFileId?: string;

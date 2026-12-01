@@ -548,16 +548,7 @@ CREATE OR REPLACE FUNCTION public.append_telegram_draft(
   p_voice_file_id text DEFAULT NULL,
   p_media_item jsonb DEFAULT NULL
 )
-RETURNS TABLE (
-  id uuid,
-  creator_id uuid,
-  status_message_id bigint,
-  text_notes text[],
-  reference_urls text[],
-  voice_file_ids text[],
-  media_items jsonb,
-  status text
-)
+RETURNS SETOF public.telegram_drafts
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
@@ -611,15 +602,7 @@ BEGIN
       ELSE td.media_items
     END,
     updated_at = now()
-  RETURNING
-    td.id,
-    td.creator_id,
-    td.status_message_id,
-    td.text_notes,
-    td.reference_urls,
-    td.voice_file_ids,
-    td.media_items,
-    td.status;
+  RETURNING td.*;
 END;
 $$;
 

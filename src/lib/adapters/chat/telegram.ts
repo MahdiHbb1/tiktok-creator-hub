@@ -554,18 +554,20 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       input.awaitingVlogJob,
     );
 
-    if (input.draft.status_message_id) {
+    const previousStatusMessageId = input.draft.status_message_id;
+
+    if (previousStatusMessageId) {
       try {
         await deps.botApi.editMessageText(
           input.chatId,
-          input.draft.status_message_id,
+          previousStatusMessageId,
           text,
           { reply_markup },
         );
-        return input.draft.status_message_id;
+        return previousStatusMessageId;
       } catch (err) {
         if (isMessageNotModifiedError(err)) {
-          return input.draft.status_message_id;
+          return previousStatusMessageId;
         }
         // Fallback to sending a fresh card if the previous card was deleted or too old.
       }
@@ -582,25 +584,31 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
     if (newMessageId && deps.upsertActiveDraft) {
       const claimedDraft = await deps.upsertActiveDraft(input.creatorId, {
         draftId: input.draft.id,
-        claimIfNull: true,
+        claimIfNull: !previousStatusMessageId,
+        ...(previousStatusMessageId
+          ? { replaceStatusMessageId: previousStatusMessageId }
+          : {}),
         statusMessageId: newMessageId,
       });
       const winningMessageId = claimedDraft.status_message_id ?? newMessageId;
       if (winningMessageId !== newMessageId) {
         if (deps.botApi.deleteMessage) {
-          await deps.botApi
-            .deleteMessage(input.chatId, newMessageId)
-            .catch(() => undefined);
+          await Promise.resolve(
+            deps.botApi.deleteMessage(input.chatId, newMessageId),
+          ).catch(() => undefined);
         }
         const latestContent = buildDraftCardContent(
           claimedDraft,
           input.awaitingVlogJob,
         );
-        await deps.botApi
-          .editMessageText(input.chatId, winningMessageId, latestContent.text, {
-            reply_markup: latestContent.reply_markup,
-          })
-          .catch(() => undefined);
+        await Promise.resolve(
+          deps.botApi.editMessageText(
+            input.chatId,
+            winningMessageId,
+            latestContent.text,
+            { reply_markup: latestContent.reply_markup },
+          ),
+        ).catch(() => undefined);
         return winningMessageId;
       }
     }
@@ -1632,7 +1640,12 @@ export function createSupabaseTelegramDeps(
         if (targetDraftId) {
           query = query.eq('id', targetDraftId);
         }
-        if (patch.claimIfNull) {
+        if (
+          patch.replaceStatusMessageId !== undefined &&
+          patch.replaceStatusMessageId !== null
+        ) {
+          query = query.eq('status_message_id', patch.replaceStatusMessageId);
+        } else if (patch.claimIfNull) {
           query = query.is('status_message_id', null);
         }
         const { data: claimed, error: updateErr } = await query

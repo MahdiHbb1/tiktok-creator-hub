@@ -748,4 +748,108 @@ describe('telegram active draft collector & vlog disambiguation', () => {
       }),
     );
   });
+
+  it('recovers cleanly when editMessageText fails for a deleted card without deleting the newly sent recovery card', async () => {
+    let draftRow = {
+      id: 'draft-recover-1',
+      creator_id: CREATOR_1,
+      status_message_id: 700 as number | null,
+      text_notes: ['Catatan awal'],
+      reference_urls: [] as string[],
+      voice_file_ids: [] as string[],
+      media_items: [] as Array<{ type: 'photo' | 'video'; fileId: string }>,
+      status: 'collecting' as const,
+    };
+
+    const fakeAdmin = {
+      async rpc(_fn: string, params: Record<string, unknown>) {
+        if (params.p_text_note) {
+          draftRow.text_notes.push(String(params.p_text_note));
+        }
+        return { data: [{ ...draftRow }], error: null };
+      },
+      from(table: string) {
+        if (table !== 'telegram_drafts') return {};
+        return {
+          select() {
+            return {
+              eq() { return this; },
+              async maybeSingle() {
+                return { data: { ...draftRow }, error: null };
+              },
+            };
+          },
+          update(patch: Record<string, unknown>) {
+            let requireNullStatusMsg = false;
+            let expectedStatusMsgId: number | undefined;
+            const chain = {
+              eq(col: string, val: unknown) {
+                if (col === 'status_message_id') {
+                  expectedStatusMsgId = Number(val);
+                }
+                return chain;
+              },
+              is(col: string, val: unknown) {
+                if (col === 'status_message_id' && val === null) {
+                  requireNullStatusMsg = true;
+                }
+                return chain;
+              },
+              select() {
+                return {
+                  async maybeSingle() {
+                    if (requireNullStatusMsg && draftRow.status_message_id !== null) {
+                      return { data: null, error: null };
+                    }
+                    if (
+                      expectedStatusMsgId !== undefined &&
+                      draftRow.status_message_id !== expectedStatusMsgId
+                    ) {
+                      return { data: null, error: null };
+                    }
+                    draftRow = { ...draftRow, ...patch };
+                    return { data: { ...draftRow }, error: null };
+                  },
+                };
+              },
+            };
+            return chain;
+          },
+        };
+      },
+    };
+
+    const supabaseDeps = createSupabaseTelegramDeps(fakeAdmin as never, TEST_ENV);
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 777 });
+    const editMessageText = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('Telegram editMessageText failed with status 400: Bad Request: message to edit not found'),
+      );
+    const deleteMessage = vi.fn().mockResolvedValue(undefined);
+
+    const adapter = createTelegramChatAdapter({
+      ...supabaseDeps,
+      botApi: {
+        sendMessage,
+        editMessageText,
+        deleteMessage,
+        answerCallbackQuery: vi.fn(),
+      },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Kakak',
+        default_mode: 'product_promo',
+      }),
+      findOpenAwaitingFootageJob: async () => null,
+    });
+
+    await adapter.handleIncomingUpdate({
+      message: { chat: { id: 10 }, from: { id: 10 }, text: 'Tambahan baru' },
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(deleteMessage).not.toHaveBeenCalled();
+    expect(draftRow.status_message_id).toBe(777);
+  });
 });

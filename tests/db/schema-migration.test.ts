@@ -118,6 +118,12 @@ describe('0001_init_schema.sql', () => {
       /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.append_telegram_draft\s*\(/i,
     );
     expect(sql).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.append_telegram_draft[\s\S]*?(?:RETURNS\s+SETOF\s+public\.telegram_drafts|#variable_conflict\s+use_column)/i,
+    );
+    expect(sql).not.toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.append_telegram_draft[\s\S]*?RETURNS\s+TABLE\s*\([^)]*\bstatus\s+text\b/i,
+    );
+    expect(sql).toMatch(
       /INSERT\s+INTO\s+public\.telegram_drafts[\s\S]*ON\s+CONFLICT\s*\(\s*creator_id\s*\)\s*WHERE\s+status\s*=\s*'collecting'\s*DO\s+UPDATE[\s\S]*RETURNING/i,
     );
     expect(sql).toMatch(

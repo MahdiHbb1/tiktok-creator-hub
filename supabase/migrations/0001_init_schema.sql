@@ -477,3 +477,65 @@ REVOKE ALL ON FUNCTION public.consume_auth_rate_limit(text, integer, bigint, tim
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.consume_auth_rate_limit(text, integer, bigint, timestamptz)
   TO service_role;
+
+-- Atomic invite-code redemption & rollback helpers (service_role only)
+CREATE OR REPLACE FUNCTION public.redeem_invite_code(
+  p_code_hash text,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS TABLE (
+  code_hash text,
+  max_uses integer,
+  uses_count integer,
+  expires_at timestamptz
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_now timestamptz := COALESCE(p_now, now());
+BEGIN
+  IF p_code_hash IS NULL OR p_code_hash = '' THEN
+    RAISE EXCEPTION 'p_code_hash must not be empty';
+  END IF;
+
+  RETURN QUERY
+  UPDATE public.invite_codes AS ic
+  SET uses_count = ic.uses_count + 1
+  WHERE ic.code_hash = p_code_hash
+    AND ic.uses_count < ic.max_uses
+    AND ic.expires_at > v_now
+  RETURNING ic.code_hash, ic.max_uses, ic.uses_count, ic.expires_at;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.redeem_invite_code(text, timestamptz)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.redeem_invite_code(text, timestamptz)
+  TO service_role;
+
+CREATE OR REPLACE FUNCTION public.release_invite_code(
+  p_code_hash text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF p_code_hash IS NULL OR p_code_hash = '' THEN
+    RETURN;
+  END IF;
+
+  UPDATE public.invite_codes
+  SET uses_count = GREATEST(0, uses_count - 1)
+  WHERE code_hash = p_code_hash
+    AND uses_count > 0;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.release_invite_code(text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.release_invite_code(text)
+  TO service_role;

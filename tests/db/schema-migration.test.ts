@@ -94,4 +94,22 @@ describe('0001_init_schema.sql', () => {
       /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.consume_auth_rate_limit\s*\(\s*text\s*,\s*integer\s*,\s*bigint\s*,\s*timestamptz\s*\)\s+TO\s+service_role/i,
     );
   });
+
+  it('defines atomic service-role-only redeem_invite_code and release_invite_code RPCs', () => {
+    expect(sql).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.redeem_invite_code\s*\(\s*p_code_hash\s+text\s*,\s*p_now\s+timestamptz/i,
+    );
+    expect(sql).toMatch(
+      /UPDATE\s+public\.invite_codes[\s\S]*SET\s+uses_count\s*=\s*(?:ic\.)?uses_count\s*\+\s*1[\s\S]*(?:ic\.)?uses_count\s*<\s*(?:ic\.)?max_uses[\s\S]*RETURNING/i,
+    );
+    expect(sql).toMatch(
+      /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.redeem_invite_code\s*\(\s*text\s*,\s*timestamptz\s*\)\s+FROM\s+PUBLIC\s*,\s*anon\s*,\s*authenticated/i,
+    );
+    expect(sql).toMatch(
+      /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.redeem_invite_code\s*\(\s*text\s*,\s*timestamptz\s*\)\s+TO\s+service_role/i,
+    );
+    expect(sql).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.release_invite_code\s*\(\s*p_code_hash\s+text\s*\)/i,
+    );
+  });
 });

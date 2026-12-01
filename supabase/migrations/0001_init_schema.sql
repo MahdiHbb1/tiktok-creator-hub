@@ -396,3 +396,84 @@ CREATE POLICY publish_schedules_own ON public.publish_schedules
 -- RLS Policies: daily_briefs
 CREATE POLICY daily_briefs_own ON public.daily_briefs
   FOR ALL USING (creator_id = auth.uid()) WITH CHECK (creator_id = auth.uid());
+
+-- Atomic rate-limit counter + lockout RPC (service_role only)
+CREATE OR REPLACE FUNCTION public.consume_auth_rate_limit(
+  p_key text,
+  p_max_attempts integer,
+  p_window_ms bigint,
+  p_now timestamptz DEFAULT now()
+)
+RETURNS TABLE (
+  allowed boolean,
+  remaining integer,
+  retry_after_sec integer
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_now timestamptz := COALESCE(p_now, now());
+  v_window interval := p_window_ms * interval '1 millisecond';
+BEGIN
+  IF p_key IS NULL OR p_key = '' THEN
+    RAISE EXCEPTION 'p_key must not be empty';
+  END IF;
+  IF p_max_attempts <= 0 OR p_window_ms <= 0 THEN
+    RAISE EXCEPTION 'p_max_attempts and p_window_ms must be positive';
+  END IF;
+
+  RETURN QUERY
+  INSERT INTO public.auth_rate_limits AS arl (
+    key,
+    attempts,
+    window_start,
+    locked_until
+  )
+  VALUES (
+    p_key,
+    1,
+    v_now,
+    NULL
+  )
+  ON CONFLICT (key) DO UPDATE
+  SET
+    attempts = CASE
+      WHEN arl.locked_until IS NOT NULL AND v_now < arl.locked_until THEN arl.attempts
+      WHEN v_now >= arl.window_start + v_window
+        OR (arl.locked_until IS NOT NULL AND v_now >= arl.locked_until) THEN 1
+      WHEN arl.attempts >= p_max_attempts THEN arl.attempts
+      ELSE arl.attempts + 1
+    END,
+    window_start = CASE
+      WHEN arl.locked_until IS NOT NULL AND v_now < arl.locked_until THEN arl.window_start
+      WHEN v_now >= arl.window_start + v_window
+        OR (arl.locked_until IS NOT NULL AND v_now >= arl.locked_until) THEN v_now
+      ELSE arl.window_start
+    END,
+    locked_until = CASE
+      WHEN arl.locked_until IS NOT NULL AND v_now < arl.locked_until THEN arl.locked_until
+      WHEN v_now >= arl.window_start + v_window
+        OR (arl.locked_until IS NOT NULL AND v_now >= arl.locked_until) THEN NULL
+      WHEN arl.attempts >= p_max_attempts THEN arl.window_start + v_window
+      ELSE NULL
+    END
+  RETURNING
+    (arl.locked_until IS NULL) AS allowed,
+    CASE
+      WHEN arl.locked_until IS NULL THEN GREATEST(0, p_max_attempts - arl.attempts)
+      ELSE 0
+    END AS remaining,
+    CASE
+      WHEN arl.locked_until IS NOT NULL
+        THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (arl.locked_until - v_now)))::integer)
+      ELSE NULL
+    END AS retry_after_sec;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.consume_auth_rate_limit(text, integer, bigint, timestamptz)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.consume_auth_rate_limit(text, integer, bigint, timestamptz)
+  TO service_role;

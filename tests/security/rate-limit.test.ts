@@ -31,39 +31,134 @@ describe('rate-limit', () => {
     expect(afterReset.remaining).toBe(9);
   });
 
-  it('persists and enforces rate limits via Postgres store adapter', async () => {
+  it('uses atomic Postgres RPC consume_auth_rate_limit without separate read/write round-trips', async () => {
     const rows = new Map<
       string,
       {
         key: string;
         attempts: number;
-        window_start: string;
-        locked_until: string | null;
+        windowStartMs: number;
+        lockedUntilMs: number | null;
       }
     >();
+    const rpcCalls: Array<{
+      fn: string;
+      params: {
+        p_key: string;
+        p_max_attempts: number;
+        p_window_ms: number;
+        p_now: string;
+      };
+    }> = [];
+    let fromCalls = 0;
 
     const fakeSupabase = {
-      from(table: string) {
-        expect(table).toBe('auth_rate_limits');
+      async rpc(
+        fn: 'consume_auth_rate_limit',
+        params: {
+          p_key: string;
+          p_max_attempts: number;
+          p_window_ms: number;
+          p_now: string;
+        },
+      ) {
+        rpcCalls.push({ fn, params });
+        const nowMs = new Date(params.p_now).getTime();
+        const existing = rows.get(params.p_key);
+
+        if (existing?.lockedUntilMs !== null && existing && nowMs < existing.lockedUntilMs) {
+          return {
+            data: [
+              {
+                allowed: false,
+                remaining: 0,
+                retry_after_sec: Math.max(
+                  1,
+                  Math.ceil((existing.lockedUntilMs - nowMs) / 1000),
+                ),
+              },
+            ],
+            error: null,
+          };
+        }
+
+        const expired =
+          !existing ||
+          nowMs - existing.windowStartMs >= params.p_window_ms ||
+          (existing.lockedUntilMs !== null && nowMs >= existing.lockedUntilMs);
+
+        if (expired) {
+          rows.set(params.p_key, {
+            key: params.p_key,
+            attempts: 1,
+            windowStartMs: nowMs,
+            lockedUntilMs: null,
+          });
+          return {
+            data: [
+              {
+                allowed: true,
+                remaining: params.p_max_attempts - 1,
+                retry_after_sec: null,
+              },
+            ],
+            error: null,
+          };
+        }
+
+        if (existing.attempts >= params.p_max_attempts) {
+          const lockedUntilMs = existing.windowStartMs + params.p_window_ms;
+          rows.set(params.p_key, {
+            ...existing,
+            lockedUntilMs,
+          });
+          return {
+            data: [
+              {
+                allowed: false,
+                remaining: 0,
+                retry_after_sec: Math.max(
+                  1,
+                  Math.ceil((lockedUntilMs - nowMs) / 1000),
+                ),
+              },
+            ],
+            error: null,
+          };
+        }
+
+        const nextAttempts = existing.attempts + 1;
+        rows.set(params.p_key, {
+          ...existing,
+          attempts: nextAttempts,
+          lockedUntilMs: null,
+        });
+        return {
+          data: [
+            {
+              allowed: true,
+              remaining: params.p_max_attempts - nextAttempts,
+              retry_after_sec: null,
+            },
+          ],
+          error: null,
+        };
+      },
+      from() {
+        fromCalls++;
         return {
           select() {
             return {
-              eq(_col: string, key: string) {
+              eq() {
                 return {
                   async maybeSingle() {
-                    return { data: rows.get(key) ?? null, error: null };
+                    return { data: null, error: null };
                   },
                 };
               },
             };
           },
-          async upsert(row: {
-            key: string;
-            attempts: number;
-            window_start: string;
-            locked_until: string | null;
-          }) {
-            rows.set(row.key, row);
+          async upsert() {
             return { error: null };
           },
         };
@@ -82,11 +177,17 @@ describe('rate-limit', () => {
     const blocked = await checkRateLimit(store, 'otp:user1', { maxAttempts: 2, now: t0 });
     expect(blocked.allowed).toBe(false);
     expect(blocked.retryAfterSec).toBe(15 * 60);
-    expect(rows.get('otp:user1')?.locked_until).not.toBeNull();
+    expect(rows.get('otp:user1')?.lockedUntilMs).not.toBeNull();
+    expect(rpcCalls).toHaveLength(3);
+    expect(rpcCalls[0]?.fn).toBe('consume_auth_rate_limit');
+    expect(fromCalls).toBe(0);
   });
 
-  it('fails closed when Postgres store returns an error', async () => {
+  it('fails closed when Postgres RPC returns an error or empty result', async () => {
     const failingSupabase = {
+      async rpc() {
+        return { data: null, error: new Error('db unavailable') };
+      },
       from() {
         return {
           select() {
@@ -94,7 +195,7 @@ describe('rate-limit', () => {
               eq() {
                 return {
                   async maybeSingle() {
-                    return { data: null, error: new Error('db unavailable') };
+                    return { data: null, error: null };
                   },
                 };
               },
@@ -109,5 +210,14 @@ describe('rate-limit', () => {
 
     const store = createPostgresRateLimitStore(failingSupabase);
     await expect(checkRateLimit(store, 'login:ip2')).rejects.toThrow('db unavailable');
+
+    const emptySupabase = {
+      ...failingSupabase,
+      async rpc() {
+        return { data: [], error: null };
+      },
+    };
+    const emptyStore = createPostgresRateLimitStore(emptySupabase);
+    await expect(checkRateLimit(emptyStore, 'login:ip3')).rejects.toThrow();
   });
 });

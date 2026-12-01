@@ -78,4 +78,20 @@ describe('0001_init_schema.sql', () => {
     );
     expect(sql).toMatch(/NEW\.role\s+IS DISTINCT FROM\s+OLD\.role/i);
   });
+
+  it('defines atomic service-role-only consume_auth_rate_limit RPC', () => {
+    expect(sql).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.consume_auth_rate_limit\s*\(\s*p_key\s+text\s*,\s*p_max_attempts\s+integer\s*,\s*p_window_ms\s+bigint\s*,\s*p_now\s+timestamptz/i,
+    );
+    expect(sql).toMatch(/SECURITY\s+DEFINER/i);
+    expect(sql).toMatch(
+      /INSERT\s+INTO\s+public\.auth_rate_limits[\s\S]*ON\s+CONFLICT\s*\(\s*key\s*\)\s*DO\s+UPDATE[\s\S]*RETURNING/i,
+    );
+    expect(sql).toMatch(
+      /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.consume_auth_rate_limit\s*\(\s*text\s*,\s*integer\s*,\s*bigint\s*,\s*timestamptz\s*\)\s+FROM\s+PUBLIC\s*,\s*anon\s*,\s*authenticated/i,
+    );
+    expect(sql).toMatch(
+      /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.consume_auth_rate_limit\s*\(\s*text\s*,\s*integer\s*,\s*bigint\s*,\s*timestamptz\s*\)\s+TO\s+service_role/i,
+    );
+  });
 });

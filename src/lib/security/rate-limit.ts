@@ -10,9 +10,17 @@ export interface RateLimitRecord {
   lockedUntil: Date | null;
 }
 
+export interface ConsumeAtomicParams {
+  key: string;
+  maxAttempts: number;
+  windowMs: number;
+  now: Date;
+}
+
 export interface RateLimitStore {
   get(key: string): Promise<RateLimitRecord | null>;
   set(record: RateLimitRecord): Promise<void>;
+  consumeAtomic?(params: ConsumeAtomicParams): Promise<RateLimitDecision>;
 }
 
 export interface RateLimitOptions {
@@ -34,7 +42,25 @@ interface AuthRateLimitRow {
   locked_until: string | null;
 }
 
+interface ConsumeRateLimitRpcRow {
+  allowed: boolean;
+  remaining: number;
+  retry_after_sec: number | null;
+}
+
 export interface SupabaseRateLimitClient {
+  rpc(
+    fn: 'consume_auth_rate_limit',
+    params: {
+      p_key: string;
+      p_max_attempts: number;
+      p_window_ms: number;
+      p_now: string;
+    },
+  ): PromiseLike<{
+    data: ConsumeRateLimitRpcRow[] | ConsumeRateLimitRpcRow | null;
+    error: unknown;
+  }>;
   from(table: 'auth_rate_limits'): {
     select(columns: string): {
       eq(
@@ -131,6 +157,39 @@ export function createPostgresRateLimitStore(
         throw error;
       }
     },
+    async consumeAtomic({
+      key,
+      maxAttempts,
+      windowMs,
+      now,
+    }: ConsumeAtomicParams): Promise<RateLimitDecision> {
+      const { data, error } = await client.rpc('consume_auth_rate_limit', {
+        p_key: key,
+        p_max_attempts: maxAttempts,
+        p_window_ms: windowMs,
+        p_now: now.toISOString(),
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) {
+        throw new Error('consume_auth_rate_limit returned no row');
+      }
+
+      return row.retry_after_sec !== null && row.retry_after_sec !== undefined
+        ? {
+            allowed: row.allowed,
+            remaining: row.remaining,
+            retryAfterSec: row.retry_after_sec,
+          }
+        : {
+            allowed: row.allowed,
+            remaining: row.remaining,
+          };
+    },
   };
 }
 
@@ -151,6 +210,10 @@ export async function checkRateLimit(
 
   if (maxAttempts <= 0 || windowMs <= 0) {
     throw new Error('maxAttempts and windowMs must be positive numbers');
+  }
+
+  if (store.consumeAtomic) {
+    return store.consumeAtomic({ key, maxAttempts, windowMs, now });
   }
 
   const nowMs = now.getTime();

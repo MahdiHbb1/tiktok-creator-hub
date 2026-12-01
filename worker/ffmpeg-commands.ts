@@ -175,7 +175,14 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
         `[${i}:v]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1,fps=${fps},format=yuv420p[v${i}]`,
       );
     } else {
-      args.push('-loop', '1', '-t', String(scene.durationSec), '-i', scene.path);
+      const motionPreset = scene.motionPreset ?? 'zoom_in';
+      const needsLoopedInput =
+        Boolean(scene.blurBackdrop) || motionPreset === 'static_card';
+      if (needsLoopedInput) {
+        args.push('-loop', '1', '-t', String(scene.durationSec), '-i', scene.path);
+      } else {
+        args.push('-i', scene.path);
+      }
       if (scene.blurBackdrop) {
         filterSteps.push(
           `[${i}:v]split[bg${i}][fg${i}];[bg${i}]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},boxblur=20:5[blurred${i}];[fg${i}]scale=${WIDTH}:-2:force_original_aspect_ratio=decrease[scaled${i}];[blurred${i}][scaled${i}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=${fps},format=yuv420p[v${i}]`,
@@ -183,18 +190,18 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
       } else {
         const frames = Math.max(15, Math.round(scene.durationSec * fps));
         filterSteps.push(
-          `[${i}:v]${buildZoompanFilter(scene.motionPreset ?? 'zoom_in', frames, fps)}[v${i}]`,
+          `[${i}:v]${buildZoompanFilter(motionPreset, frames, fps)}[v${i}]`,
         );
       }
     }
     concatLabels.push(`[v${i}]`);
   }
 
-  let audioInputIndex: number;
+  let audioInputIndex: number | null = null;
   if (safeAudioPath) {
     audioInputIndex = scenes.length;
     args.push('-i', safeAudioPath);
-  } else {
+  } else if (!preserveNativeClipAudio) {
     audioInputIndex = scenes.length;
     args.push(
       '-f',
@@ -212,22 +219,24 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
     filterSteps.push(`[vcat]ass=${safeAssPath}[vout]`);
   }
 
-  if (safeAudioPath) {
+  if (safeAudioPath && audioInputIndex !== null) {
     const audioFilter =
       opts.audioMode === 'creator_voice_note'
         ? `[${audioInputIndex}:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad[aout]`
         : `[${audioInputIndex}:a]apad[aout]`;
     filterSteps.push(audioFilter);
   } else if (preserveNativeClipAudio) {
+    const audioFormat =
+      'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
     for (let i = 0; i < scenes.length; i++) {
       const scene = scenes[i];
       if (scene.kind === 'video' && scene.hasAudio) {
         filterSteps.push(
-          `[${i}:a]atrim=start=0:end=${scene.durationSec},asetpts=PTS-STARTPTS[a${i}]`,
+          `[${i}:a]atrim=start=0:end=${scene.durationSec},asetpts=PTS-STARTPTS,${audioFormat}[a${i}]`,
         );
       } else {
         filterSteps.push(
-          `[${audioInputIndex}:a]atrim=start=0:end=${scene.durationSec},asetpts=PTS-STARTPTS[a${i}]`,
+          `anullsrc=channel_layout=stereo:sample_rate=44100,atrim=start=0:end=${scene.durationSec},asetpts=PTS-STARTPTS,${audioFormat}[a${i}]`,
         );
       }
       audioLabels.push(`[a${i}]`);
@@ -236,7 +245,7 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
       `${audioLabels.join('')}concat=n=${scenes.length}:v=0:a=1[acat]`,
     );
     filterSteps.push('[acat]loudnorm=I=-14:TP=-1.5:LRA=11[aout]');
-  } else {
+  } else if (audioInputIndex !== null) {
     filterSteps.push(`[${audioInputIndex}:a]anull[aout]`);
   }
 

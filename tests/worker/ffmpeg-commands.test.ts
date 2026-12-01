@@ -16,18 +16,31 @@ import { executeRenderJob } from '../../worker/render';
 import { verifyHmac } from '@/lib/security/crypto';
 
 describe('ffmpeg-commands', () => {
-  it('produces 1080x1920 H.264 CRF 23 args with silent track when audioMode=silent_or_native on photo', () => {
-    const args = buildProductPromoArgs({
+  it('produces 1080x1920 H.264 CRF 23 args without -loop 1 for zoompan and with -loop 1 for blurBackdrop/static_card', () => {
+    const zoomArgs = buildProductPromoArgs({
       imagePaths: ['/tmp/img1.jpg'],
       durationsSec: [4],
       audioMode: 'silent_or_native',
       outputPath: '/tmp/out.mp4',
     });
-    expect(args).toContain('libx264');
-    expect(args).toContain('23');
-    expect(args.join(' ')).toContain('1080');
-    expect(args.join(' ')).toContain('1920');
-    expect(args.join(' ')).toContain('anullsrc');
+    expect(zoomArgs).toContain('libx264');
+    expect(zoomArgs).toContain('23');
+    expect(zoomArgs.join(' ')).toContain('1080');
+    expect(zoomArgs.join(' ')).toContain('1920');
+    expect(zoomArgs.join(' ')).toContain('anullsrc');
+    // zoompan uses d=frames on a single image input; -loop 1 would multiply duration ~100x
+    expect(zoomArgs).not.toContain('-loop');
+
+    const staticArgs = buildProductPromoArgs({
+      imagePaths: ['/tmp/card.png', '/tmp/photo.jpg'],
+      durationsSec: [3, 4],
+      motionPresets: ['static_card', 'zoom_in'],
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/out.mp4',
+    });
+    const loopCount = staticArgs.filter((a) => a === '-loop').length;
+    expect(loopCount).toBe(1);
+    expect(staticArgs.slice(0, 8)).toContain('-loop');
   });
 
   it('produces loudnorm + 9:16 crop + ass subtitle args for vlog_affiliate and fast subtitle_only re-render', () => {
@@ -61,6 +74,8 @@ describe('ffmpeg-commands', () => {
       audioPath: '/tmp/vo.mp3',
       outputPath: '/tmp/out.mp4',
     });
+    expect(args).toContain('-loop');
+    expect(args).toContain('-t');
     expect(args.join(' ')).toContain('boxblur');
     expect(args.join(' ')).toContain('overlay=');
     expect(args.join(' ')).not.toContain('anullsrc');
@@ -357,19 +372,27 @@ describe('worker/render sandbox & least-privilege execution', () => {
     });
   });
 
-  it('preserves native audio for user_clip in silent_or_native mode and renders vlog_affiliate with silencedetect + whisper', async () => {
+  it('preserves native audio for user_clip with inline per-scene anullsrc and aformat normalization across multiple photos', async () => {
     const clipArgs = buildProductPromoArgs({
       imagePaths: [],
       durationsSec: [],
       sceneInputs: [
         { path: '/tmp/clip.mp4', kind: 'video', durationSec: 5, hasAudio: true },
-        { path: '/tmp/photo.jpg', kind: 'image', durationSec: 3 },
+        { path: '/tmp/photo1.jpg', kind: 'image', durationSec: 3 },
+        { path: '/tmp/photo2.jpg', kind: 'image', durationSec: 2 },
       ],
       audioMode: 'silent_or_native',
       outputPath: '/tmp/out.mp4',
     });
-    expect(clipArgs.join(' ')).toContain('[0:a]atrim');
-    expect(clipArgs.join(' ')).toContain('loudnorm');
+    const filterComplex = clipArgs[clipArgs.indexOf('-filter_complex') + 1];
+    expect(clipArgs).not.toContain('lavfi');
+    expect(filterComplex).toContain('[0:a]atrim');
+    expect(filterComplex).not.toContain('[3:a]');
+    expect(filterComplex.match(/anullsrc=channel_layout=stereo:sample_rate=44100/g)).toHaveLength(2);
+    expect(
+      filterComplex.match(/aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo/g),
+    ).toHaveLength(3);
+    expect(filterComplex).toContain('loudnorm');
 
     const secret = 'r'.repeat(32);
     const vlogManifest = {

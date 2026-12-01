@@ -155,6 +155,7 @@ interface FakeState {
   renderRuns: Map<string, FakeRenderRun>;
   auditLogs: Array<Record<string, unknown>>;
   signedUrlCalls: Array<{ bucket: string; path: string; expiresIn?: number; kind: 'dl' | 'up' }>;
+  failNextJobUpdate?: boolean;
 }
 
 let state: FakeState;
@@ -267,6 +268,7 @@ function resetState() {
     renderRuns: new Map(),
     auditLogs: [],
     signedUrlCalls: [],
+    failNextJobUpdate: false,
   };
 }
 
@@ -413,6 +415,10 @@ function createFakeAdmin() {
               select() {
                 return {
                   async maybeSingle() {
+                    if (state.failNextJobUpdate) {
+                      state.failNextJobUpdate = false;
+                      return { data: null, error: new Error('transient DB update failure') };
+                    }
                     const match = Array.from(state.jobs.values()).find((r) =>
                       matchesFilters(r as unknown as Record<string, unknown>, filters),
                     );
@@ -1088,5 +1094,191 @@ describe('least-privilege render manifest', () => {
     expect(state.jobs.get(vlogJobId)?.status).toBe('failed');
     expect(state.jobs.get(vlogJobId)?.last_failed_stage).toBe('rendering_video');
     expect(state.jobs.get(vlogJobId)?.error_message).toBe('FFmpeg exited with code 1');
+  });
+
+  it('does not replace subtitles if transitionJobToRendering fails and restores failure metadata & subtitles on dispatch rollback', async () => {
+    const replaceSubtitlesSpy = vi.fn();
+    await expect(
+      dispatchRenderRun(
+        { actorId: CREATOR_1, effectiveCreatorId: CREATOR_1, role: 'creator', isAdminAssist: false },
+        JOB_1,
+        'subtitle_only',
+        {
+          fetchOwnedJob: async () => ({
+            id: JOB_1,
+            creator_id: CREATOR_1,
+            mode: 'product_promo',
+            status: 'awaiting_video_approval',
+            final_video_path: `${CREATOR_1}/${JOB_1}/prev.mp4`,
+          }),
+          subtitles: [{ segment_index: 0, start_ms: 0, end_ms: 500, text: 'Should not write' }],
+          replaceSubtitles: replaceSubtitlesSpy,
+          transitionJobToRendering: async () => false,
+          createRenderRun: async () => ({ id: RUN_1 }),
+          triggerWorkflowDispatch: async () => undefined,
+          appBaseUrl: 'https://app.example.test',
+        },
+      ),
+    ).rejects.toThrow(/berubah|konflik|antrean/i);
+    expect(replaceSubtitlesSpy).not.toHaveBeenCalled();
+
+    // Rollback from failed status preserves prior last_failed_stage and error_message
+    const job1 = state.jobs.get(JOB_1)!;
+    job1.status = 'failed';
+    job1.last_failed_stage = 'rendering_video';
+    job1.error_message = 'Previous FFmpeg OOM';
+    const originalSubText = state.subtitles[0].text;
+    mockFetch.mockResolvedValueOnce(new Response('gh down', { status: 502 }));
+    setSessionCookie(CREATOR_1);
+
+    const retryDispatchRes = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_1}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'full',
+          subtitles: [{ segment_index: 0, start_ms: 0, end_ms: 900, text: 'Should rollback' }],
+        }),
+      }),
+      { params: Promise.resolve({ id: JOB_1 }) },
+    );
+    expect(retryDispatchRes.status).toBe(500);
+    expect(state.jobs.get(JOB_1)?.status).toBe('failed');
+    expect(state.jobs.get(JOB_1)?.last_failed_stage).toBe('rendering_video');
+    expect(state.jobs.get(JOB_1)?.error_message).toBe('Previous FFmpeg OOM');
+    expect(state.subtitles[0].text).toBe(originalSubText);
+  });
+
+  it('rejects cross-bucket video_url on same origin and prevents split-brain on callback DB errors', async () => {
+    const job1 = state.jobs.get(JOB_1)!;
+    const run2Id = '77777777-7777-4777-8777-777777777772';
+    job1.status = 'rendering_video';
+    state.renderRuns.set(run2Id, {
+      id: run2Id,
+      job_id: JOB_1,
+      creator_id: CREATOR_1,
+      runner: 'github_actions',
+      render_kind: 'full',
+      external_run_id: null,
+      status: 'running',
+      estimated_cost_idr: 0,
+      logs_excerpt: null,
+      started_at: new Date().toISOString(),
+      finished_at: null,
+      created_at: new Date().toISOString(),
+    });
+
+    // Cross-bucket video_url on the same Supabase origin must be rejected (400)
+    const crossBucketBody = JSON.stringify({
+      job_id: JOB_1,
+      render_run_id: run2Id,
+      status: 'succeeded',
+      video_path: `${CREATOR_1}/${JOB_1}/final.mp4`,
+      video_url: `https://demo.supabase.co/storage/v1/object/public/other-bucket/${CREATOR_1}/${JOB_1}/final.mp4`,
+    });
+    const crossBucketRes = await callbackPost(
+      new Request('https://app.example.test/api/internal/render-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-render-signature': signHmac(crossBucketBody, SECRET),
+        },
+        body: crossBucketBody,
+      }),
+    );
+    expect(crossBucketRes.status).toBe(400);
+
+    // Split-brain prevention on succeeded callback: DB error on content_jobs leaves render_runs non-terminal
+    state.failNextJobUpdate = true;
+    const validCbBody = JSON.stringify({
+      job_id: JOB_1,
+      render_run_id: run2Id,
+      status: 'succeeded',
+      video_path: `${CREATOR_1}/${JOB_1}/final.mp4`,
+      duration_sec: 10,
+    });
+    const firstAttempt = await callbackPost(
+      new Request('https://app.example.test/api/internal/render-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-render-signature': signHmac(validCbBody, SECRET),
+        },
+        body: validCbBody,
+      }),
+    );
+    expect(firstAttempt.status).toBe(500);
+    expect(state.renderRuns.get(run2Id)?.status).toBe('running');
+    expect(state.jobs.get(JOB_1)?.status).toBe('rendering_video');
+
+    const retryAttempt = await callbackPost(
+      new Request('https://app.example.test/api/internal/render-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-render-signature': signHmac(validCbBody, SECRET),
+        },
+        body: validCbBody,
+      }),
+    );
+    expect(retryAttempt.status).toBe(200);
+    const retryJson = await retryAttempt.json();
+    expect(retryJson.idempotent).toBe(false);
+    expect(state.renderRuns.get(run2Id)?.status).toBe('succeeded');
+    expect(state.jobs.get(JOB_1)?.status).toBe('awaiting_video_approval');
+
+    // Split-brain prevention on failed callback: DB error on content_jobs leaves render_runs non-terminal
+    const run3Id = '77777777-7777-4777-8777-777777777773';
+    state.jobs.get(JOB_1)!.status = 'rendering_video';
+    state.renderRuns.set(run3Id, {
+      id: run3Id,
+      job_id: JOB_1,
+      creator_id: CREATOR_1,
+      runner: 'github_actions',
+      render_kind: 'full',
+      external_run_id: null,
+      status: 'running',
+      estimated_cost_idr: 0,
+      logs_excerpt: null,
+      started_at: new Date().toISOString(),
+      finished_at: null,
+      created_at: new Date().toISOString(),
+    });
+    state.failNextJobUpdate = true;
+    const failCbBody = JSON.stringify({
+      job_id: JOB_1,
+      render_run_id: run3Id,
+      status: 'failed',
+      error_message: 'Encoder crashed',
+    });
+    const firstFailAttempt = await callbackPost(
+      new Request('https://app.example.test/api/internal/render-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-render-signature': signHmac(failCbBody, SECRET),
+        },
+        body: failCbBody,
+      }),
+    );
+    expect(firstFailAttempt.status).toBe(500);
+    expect(state.renderRuns.get(run3Id)?.status).toBe('running');
+    expect(state.jobs.get(JOB_1)?.status).toBe('rendering_video');
+
+    const retryFailAttempt = await callbackPost(
+      new Request('https://app.example.test/api/internal/render-callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-render-signature': signHmac(failCbBody, SECRET),
+        },
+        body: failCbBody,
+      }),
+    );
+    expect(retryFailAttempt.status).toBe(200);
+    expect((await retryFailAttempt.json()).idempotent).toBe(false);
+    expect(state.renderRuns.get(run3Id)?.status).toBe('failed');
+    expect(state.jobs.get(JOB_1)?.status).toBe('failed');
+    expect(state.jobs.get(JOB_1)?.last_failed_stage).toBe('rendering_video');
   });
 });

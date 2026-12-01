@@ -11,7 +11,9 @@ import {
   extractJobIdParam,
   fetchOwnedJobOrThrow,
   handleJobApiError,
+  JOB_SUBTITLE_SELECT_COLUMNS,
 } from '@/lib/jobs/state-machine';
+import type { SubtitleSegment } from '@/lib/media/ass-subtitle';
 import {
   dispatchRenderRun,
   RenderDispatchBodySchema,
@@ -88,6 +90,18 @@ export async function POST(
         }
         return Array.isArray(data) && data.length > 0;
       },
+      async fetchSubtitles(jobId, creatorId) {
+        const { data, error } = await admin
+          .from('job_subtitles')
+          .select(JOB_SUBTITLE_SELECT_COLUMNS)
+          .eq('job_id', jobId)
+          .eq('creator_id', creatorId)
+          .order('segment_index', { ascending: true });
+        if (error) {
+          throw error;
+        }
+        return (data ?? []) as SubtitleSegment[];
+      },
       async replaceSubtitles(jobId, creatorId, subtitles) {
         await replaceJobSubtitlesInDb(admin, jobId, creatorId, subtitles);
       },
@@ -109,10 +123,15 @@ export async function POST(
         }
         return Boolean(data);
       },
-      async rollbackJobStatus(jobId, creatorId, previousStatus) {
+      async rollbackJobStatus(jobId, creatorId, previousStatus, previousFailure) {
+        const patch: Record<string, unknown> = { status: previousStatus };
+        if (previousStatus === 'failed' && previousFailure) {
+          patch.error_message = previousFailure.errorMessage;
+          patch.last_failed_stage = previousFailure.lastFailedStage;
+        }
         await admin
           .from('content_jobs')
-          .update({ status: previousStatus })
+          .update(patch)
           .eq('id', jobId)
           .eq('creator_id', creatorId)
           .eq('status', 'rendering_video')

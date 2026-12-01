@@ -222,6 +222,8 @@ export interface DispatchJobRecord {
   mode: CreatorMode;
   status: JobStatus;
   final_video_path: string | null;
+  error_message?: string | null;
+  last_failed_stage?: string | null;
 }
 
 export interface RenderWorkflowDispatchPayload {
@@ -238,6 +240,10 @@ export interface DispatchDeps {
   ) => Promise<DispatchJobRecord | null>;
   hasActiveRenderRun?: (jobId: string, creatorId: string) => Promise<boolean>;
   hasVlogTakeInput?: (jobId: string, creatorId: string) => Promise<boolean>;
+  fetchSubtitles?: (
+    jobId: string,
+    creatorId: string,
+  ) => Promise<SubtitleSegment[]>;
   replaceSubtitles?: (
     jobId: string,
     creatorId: string,
@@ -253,6 +259,10 @@ export interface DispatchDeps {
     jobId: string,
     creatorId: string,
     previousStatus: JobStatus,
+    previousFailure?: {
+      errorMessage: string | null;
+      lastFailedStage: string | null;
+    },
   ) => Promise<void>;
   createRenderRun: (input: {
     jobId: string;
@@ -633,14 +643,36 @@ export async function dispatchRenderRun(
     }
   }
 
-  if (deps.subtitles !== undefined && deps.replaceSubtitles) {
-    await deps.replaceSubtitles(jobId, ctx.effectiveCreatorId, deps.subtitles);
-  }
-
   const previousStatus = job.status;
+  const previousFailure =
+    previousStatus === 'failed'
+      ? {
+          errorMessage: job.error_message ?? null,
+          lastFailedStage: job.last_failed_stage ?? null,
+        }
+      : undefined;
   const allowedFromStatuses: JobStatus[] = isPostUploadVlogDispatch
     ? ['rendering_video']
     : [previousStatus];
+
+  const revertJobStatus = async () => {
+    if (deps.rollbackJobStatus && previousStatus !== 'rendering_video') {
+      if (previousFailure) {
+        await deps
+          .rollbackJobStatus(
+            jobId,
+            ctx.effectiveCreatorId,
+            previousStatus,
+            previousFailure,
+          )
+          .catch(() => undefined);
+      } else {
+        await deps
+          .rollbackJobStatus(jobId, ctx.effectiveCreatorId, previousStatus)
+          .catch(() => undefined);
+      }
+    }
+  };
 
   const transitioned = await deps.transitionJobToRendering(
     jobId,
@@ -653,6 +685,30 @@ export async function dispatchRenderRun(
     );
   }
 
+  let previousSubtitles: SubtitleSegment[] | null = null;
+  if (deps.subtitles !== undefined && deps.replaceSubtitles) {
+    try {
+      if (deps.fetchSubtitles) {
+        previousSubtitles = await deps.fetchSubtitles(
+          jobId,
+          ctx.effectiveCreatorId,
+        );
+      }
+      await deps.replaceSubtitles(jobId, ctx.effectiveCreatorId, deps.subtitles);
+    } catch (err) {
+      await revertJobStatus();
+      throw err;
+    }
+  }
+
+  const restoreSubtitles = async () => {
+    if (previousSubtitles !== null && deps.replaceSubtitles) {
+      await deps
+        .replaceSubtitles(jobId, ctx.effectiveCreatorId, previousSubtitles)
+        .catch(() => undefined);
+    }
+  };
+
   let runId: string;
   try {
     const run = await deps.createRenderRun({
@@ -664,11 +720,8 @@ export async function dispatchRenderRun(
     });
     runId = run.id;
   } catch (err) {
-    if (deps.rollbackJobStatus && previousStatus !== 'rendering_video') {
-      await deps
-        .rollbackJobStatus(jobId, ctx.effectiveCreatorId, previousStatus)
-        .catch(() => undefined);
-    }
+    await restoreSubtitles();
+    await revertJobStatus();
     throw err;
   }
 
@@ -691,11 +744,8 @@ export async function dispatchRenderRun(
         .markRenderRunFailed(runId, jobId, ctx.effectiveCreatorId, msg.slice(0, 2000))
         .catch(() => undefined);
     }
-    if (deps.rollbackJobStatus && previousStatus !== 'rendering_video') {
-      await deps
-        .rollbackJobStatus(jobId, ctx.effectiveCreatorId, previousStatus)
-        .catch(() => undefined);
-    }
+    await restoreSubtitles();
+    await revertJobStatus();
     throw err;
   }
 
@@ -794,21 +844,20 @@ function resolveCallbackVideoUrl(
     } catch {
       throw new CreatorValidationError('URL video callback tidak valid.');
     }
-    if (
-      parsed.protocol !== 'https:' ||
-      !parsed.pathname.endsWith(`/${safeVideoPath}`)
-    ) {
+    const canonicalUrl = canonicalPublicUrl ? new URL(canonicalPublicUrl) : null;
+    const expectedPathname = canonicalUrl
+      ? canonicalUrl.pathname
+      : `/storage/v1/object/public/${RENDERS_PUBLIC_BUCKET}/${safeVideoPath}`;
+
+    if (parsed.protocol !== 'https:' || parsed.pathname !== expectedPathname) {
       throw new CreatorValidationError(
         'URL video callback tidak cocok dengan path render yang diizinkan.',
       );
     }
-    if (canonicalPublicUrl) {
-      const canonicalOrigin = new URL(canonicalPublicUrl).origin;
-      if (parsed.origin !== canonicalOrigin) {
-        throw new CreatorValidationError(
-          'Origin URL video callback tidak cocok dengan storage resmi.',
-        );
-      }
+    if (canonicalUrl && parsed.origin !== canonicalUrl.origin) {
+      throw new CreatorValidationError(
+        'Origin URL video callback tidak cocok dengan storage resmi.',
+      );
     }
     return parsed.toString();
   }
@@ -853,7 +902,7 @@ export async function processRenderCallback(
 
   const { data: jobData, error: jobErr } = await admin
     .from('content_jobs')
-    .select('id, creator_id, mode, status, duration_sec')
+    .select('id, creator_id, mode, status, duration_sec, final_video_path')
     .eq('id', body.job_id)
     .eq('creator_id', run.creator_id)
     .maybeSingle();
@@ -863,7 +912,7 @@ export async function processRenderCallback(
   }
   const job = jobData as unknown as Pick<
     ContentJobRow,
-    'id' | 'creator_id' | 'mode' | 'status' | 'duration_sec'
+    'id' | 'creator_id' | 'mode' | 'status' | 'duration_sec' | 'final_video_path'
   > | null;
   if (!job) {
     throw new NotFoundError('Job tidak ditemukan.');
@@ -878,12 +927,6 @@ export async function processRenderCallback(
     };
   }
 
-  if (job.status !== 'rendering_video') {
-    throw new InvalidJobTransitionError(
-      `Callback ditolak karena status job saat ini adalah "${job.status}".`,
-    );
-  }
-
   const nowIso = new Date().toISOString();
 
   if (body.status === 'failed') {
@@ -892,6 +935,33 @@ export async function processRenderCallback(
       job.mode,
       body.error_message?.trim() || 'Proses render video gagal.',
     );
+
+    let alreadyTransitioned = false;
+    if (job.status === 'rendering_video') {
+      const { data: updatedJob, error: jobUpdateErr } = await admin
+        .from('content_jobs')
+        .update(failurePatch)
+        .eq('id', job.id)
+        .eq('creator_id', job.creator_id)
+        .eq('status', 'rendering_video')
+        .select('id')
+        .maybeSingle();
+
+      if (jobUpdateErr) {
+        throw jobUpdateErr;
+      }
+      if (!updatedJob) {
+        throw new InvalidJobTransitionError(
+          'Status job berubah sebelum kegagalan render dicatat.',
+        );
+      }
+    } else if (job.status === 'failed') {
+      alreadyTransitioned = true;
+    } else {
+      throw new InvalidJobTransitionError(
+        `Callback ditolak karena status job saat ini adalah "${job.status}".`,
+      );
+    }
 
     const { data: claimedRun, error: claimErr } = await admin
       .from('render_runs')
@@ -912,31 +982,10 @@ export async function processRenderCallback(
     if (claimErr) {
       throw claimErr;
     }
-    if (!claimedRun) {
-      return {
-        ok: true,
-        idempotent: true,
-        renderRunId: run.id,
-        status: 'failed',
-      };
-    }
-
-    const { error: jobUpdateErr } = await admin
-      .from('content_jobs')
-      .update(failurePatch)
-      .eq('id', job.id)
-      .eq('creator_id', job.creator_id)
-      .eq('status', 'rendering_video')
-      .select('id')
-      .maybeSingle();
-
-    if (jobUpdateErr) {
-      throw jobUpdateErr;
-    }
 
     return {
       ok: true,
-      idempotent: false,
+      idempotent: alreadyTransitioned || !claimedRun,
       renderRunId: run.id,
       status: 'failed',
     };
@@ -972,6 +1021,54 @@ export async function processRenderCallback(
     body.video_url,
   );
 
+  const nextDuration = body.duration_sec ?? job.duration_sec ?? null;
+  let alreadyTransitioned = false;
+
+  if (job.status === 'rendering_video') {
+    if (body.subtitles_json !== undefined) {
+      await replaceJobSubtitlesInDb(
+        admin,
+        job.id,
+        job.creator_id,
+        body.subtitles_json,
+      );
+    }
+
+    const { data: updatedJob, error: jobUpdateErr } = await admin
+      .from('content_jobs')
+      .update({
+        status: 'awaiting_video_approval',
+        final_video_path: safeVideoPath,
+        final_video_url: resolvedVideoUrl,
+        duration_sec: nextDuration,
+        error_message: null,
+        last_failed_stage: null,
+      })
+      .eq('id', job.id)
+      .eq('creator_id', job.creator_id)
+      .eq('status', 'rendering_video')
+      .select('id')
+      .maybeSingle();
+
+    if (jobUpdateErr) {
+      throw jobUpdateErr;
+    }
+    if (!updatedJob) {
+      throw new InvalidJobTransitionError(
+        'Status job berubah sebelum hasil render disimpan.',
+      );
+    }
+  } else if (
+    job.status === 'awaiting_video_approval' &&
+    job.final_video_path === safeVideoPath
+  ) {
+    alreadyTransitioned = true;
+  } else {
+    throw new InvalidJobTransitionError(
+      `Callback ditolak karena status job saat ini adalah "${job.status}".`,
+    );
+  }
+
   const { data: claimedRun, error: claimErr } = await admin
     .from('render_runs')
     .update({
@@ -989,46 +1086,8 @@ export async function processRenderCallback(
   if (claimErr) {
     throw claimErr;
   }
-  if (!claimedRun) {
-    return {
-      ok: true,
-      idempotent: true,
-      renderRunId: run.id,
-      status: 'succeeded',
-    };
-  }
 
-  if (body.subtitles_json !== undefined) {
-    await replaceJobSubtitlesInDb(
-      admin,
-      job.id,
-      job.creator_id,
-      body.subtitles_json,
-    );
-  }
-
-  const nextDuration = body.duration_sec ?? job.duration_sec ?? null;
-  const { error: jobUpdateErr } = await admin
-    .from('content_jobs')
-    .update({
-      status: 'awaiting_video_approval',
-      final_video_path: safeVideoPath,
-      final_video_url: resolvedVideoUrl,
-      duration_sec: nextDuration,
-      error_message: null,
-      last_failed_stage: null,
-    })
-    .eq('id', job.id)
-    .eq('creator_id', job.creator_id)
-    .eq('status', 'rendering_video')
-    .select('id')
-    .maybeSingle();
-
-  if (jobUpdateErr) {
-    throw jobUpdateErr;
-  }
-
-  if (opts?.onVideoReady) {
+  if (!alreadyTransitioned && claimedRun && opts?.onVideoReady) {
     await opts
       .onVideoReady({
         jobId: job.id,
@@ -1043,7 +1102,7 @@ export async function processRenderCallback(
 
   return {
     ok: true,
-    idempotent: false,
+    idempotent: alreadyTransitioned || !claimedRun,
     renderRunId: run.id,
     status: 'succeeded',
   };

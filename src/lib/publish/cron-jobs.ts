@@ -11,6 +11,7 @@ import {
   type BlueprintTrendRecord,
 } from '@/lib/prompt/blueprint-service';
 import {
+  escapeTelegramHtml,
   formatCleanTikTokCaption,
   sendTelegramBotMessage,
   createTelegramScheduleReminderSender,
@@ -26,6 +27,7 @@ import type {
 } from '@/lib/adapters/publisher/types';
 
 export const INPUT_RETENTION_HOURS = 48;
+export const FAILED_INPUT_RETENTION_DAYS = 7;
 export const RENDER_RETENTION_DAYS = 14;
 export const STALE_SCHEDULE_AUTO_PUBLISH_DAYS = 7;
 
@@ -173,7 +175,10 @@ export interface ExpiredRenderRecord {
 }
 
 export interface RetentionDeps {
-  listExpiredInputs: (cutoffIso: string) => Promise<ExpiredInputRecord[]>;
+  listExpiredInputs: (
+    cutoffIso: string,
+    nowIso?: string,
+  ) => Promise<ExpiredInputRecord[]>;
   listExpiredRenders: (cutoffIso: string) => Promise<ExpiredRenderRecord[]>;
   listBaseRenderPaths?: (jobId: string, creatorId: string) => Promise<string[]>;
   deleteStorageObject: (bucket: StorageBucket, path: string) => Promise<void>;
@@ -235,7 +240,7 @@ export async function runRetentionCleanup(
     now.getTime() - RENDER_RETENTION_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
 
-  const expiredInputs = await deps.listExpiredInputs(inputsCutoffIso);
+  const expiredInputs = await deps.listExpiredInputs(inputsCutoffIso, nowIso);
   let deletedInputs = 0;
 
   for (const input of expiredInputs) {
@@ -393,20 +398,24 @@ export function formatLocalDateForTimezone(
   }
 }
 
-function formatDailyBriefTelegramText(
+export function formatDailyBriefTelegramText(
   creatorName: string,
   briefDate: string,
   brief: DailyBrief,
 ): string {
+  const safeName = escapeTelegramHtml(creatorName || 'Kreator');
+  const safeDate = escapeTelegramHtml(briefDate);
   const lines = [
-    `☀️ *Daily Brief (${briefDate})*`,
-    `Halo ${creatorName || 'Kreator'}! Ini 3 ide konten untuk hari ini:`,
+    `☀️ <b>Daily Brief (${safeDate})</b>`,
+    `Halo ${safeName}! Ini 3 ide konten untuk hari ini:`,
     '',
   ];
   brief.ideas.forEach((idea, idx) => {
-    lines.push(`${idx + 1}. *${idea.title}* (${idea.suggested_mode})`);
-    lines.push(`   Hook: ${idea.hook}`);
-    lines.push(`   ${idea.angle}`);
+    lines.push(
+      `${idx + 1}. <b>${escapeTelegramHtml(idea.title)}</b> (${escapeTelegramHtml(idea.suggested_mode)})`,
+    );
+    lines.push(`   Hook: ${escapeTelegramHtml(idea.hook)}`);
+    lines.push(`   ${escapeTelegramHtml(idea.angle)}`);
   });
   lines.push('', 'Buka aplikasi atau balas lewat bot untuk mulai buat naskah.');
   return lines.join('\n');
@@ -606,129 +615,221 @@ export function createSupabaseReminderDeps(
   };
 }
 
+const RETENTION_BATCH_SIZE = 200;
+const RETENTION_MAX_SCAN_ROWS = 2000;
+
+const POST_RENDER_INPUT_STATUSES = new Set([
+  'awaiting_video_approval',
+  'scheduled',
+  'published',
+]);
+
+const FAILED_OR_ARCHIVED_INPUT_STATUSES = new Set(['failed', 'archived']);
+
 /**
- * Creates Postgres-backed `RetentionDeps` for 48h ephemeral input and 14d render cleanup.
+ * Creates Postgres-backed `RetentionDeps` for 48h post-render / 7d failed-or-archived
+ * ephemeral input cleanup and 14d render cleanup, using deterministic ordered pagination.
  */
 export function createSupabaseRetentionDeps(
   admin: ReturnType<typeof createSupabaseAdminClient>,
 ): RetentionDeps {
   return {
-    async listExpiredInputs(cutoffIso) {
-      const { data: inputs, error } = await admin
-        .from('job_inputs')
-        .select('id, job_id, creator_id, storage_path, created_at')
-        .is('deleted_at', null)
-        .lte('created_at', cutoffIso)
-        .limit(200);
+    async listExpiredInputs(cutoffIso, nowIso) {
+      const postRenderCutoffMs = new Date(cutoffIso).getTime();
+      const nowMs = nowIso
+        ? new Date(nowIso).getTime()
+        : postRenderCutoffMs + INPUT_RETENTION_HOURS * 60 * 60 * 1000;
+      const failedCutoffMs =
+        nowMs - FAILED_INPUT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
-      if (error) throw error;
-      const candidateInputs = (inputs ?? []) as Array<{
-        id: string;
-        job_id: string;
-        creator_id: string;
-        storage_path: string;
-        created_at: string;
-      }>;
-      if (candidateInputs.length === 0) return [];
+      const eligible: ExpiredInputRecord[] = [];
+      let offset = 0;
 
-      const jobIds = Array.from(new Set(candidateInputs.map((i) => i.job_id)));
-      const { data: runs, error: runErr } = await admin
-        .from('render_runs')
-        .select('job_id, creator_id, status, finished_at')
-        .in('job_id', jobIds)
-        .eq('status', 'succeeded')
-        .lte('finished_at', cutoffIso);
+      while (
+        eligible.length < RETENTION_BATCH_SIZE &&
+        offset < RETENTION_MAX_SCAN_ROWS
+      ) {
+        const { data: inputs, error } = await admin
+          .from('job_inputs')
+          .select('id, job_id, creator_id, storage_path, created_at')
+          .is('deleted_at', null)
+          .order('created_at', { ascending: true })
+          .range(offset, offset + RETENTION_BATCH_SIZE - 1);
 
-      if (runErr) throw runErr;
-      const renderedJobs = new Set(
-        ((runs ?? []) as Array<{ job_id: string; creator_id: string }>).map(
-          (r) => `${r.creator_id}:${r.job_id}`,
-        ),
-      );
-
-      // Delete inputs 48h after a succeeded render (or 48h after creation if archived/never rendered).
-      const { data: jobsData, error: jobsErr } = await admin
-        .from('content_jobs')
-        .select('id, creator_id, status')
-        .in('id', jobIds);
-      if (jobsErr) throw jobsErr;
-
-      const postRenderStatuses = new Set([
-        'awaiting_video_approval',
-        'scheduled',
-        'published',
-        'archived',
-      ]);
-      const eligibleJobMap = new Map(
-        ((jobsData ?? []) as Array<{
+        if (error) throw error;
+        const candidateInputs = (inputs ?? []) as Array<{
           id: string;
+          job_id: string;
           creator_id: string;
-          status: string;
-        }>).map((j) => [`${j.creator_id}:${j.id}`, postRenderStatuses.has(j.status)]),
-      );
-
-      return candidateInputs
-        .filter((inp) => {
-          const key = `${inp.creator_id}:${inp.job_id}`;
-          return renderedJobs.has(key) || eligibleJobMap.get(key) === true;
-        })
-        .map((inp) => ({
-          id: inp.id,
-          creator_id: inp.creator_id,
-          storage_path: inp.storage_path,
-        }));
-    },
-    async listExpiredRenders(cutoffIso) {
-      const { data: jobs, error } = await admin
-        .from('content_jobs')
-        .select('id, creator_id, final_video_path, created_at, status')
-        .not('final_video_path', 'is', null)
-        .neq('status', 'archived')
-        .limit(200);
-
-      if (error) throw error;
-      const candidateJobs = (jobs ?? []) as Array<{
-        id: string;
-        creator_id: string;
-        final_video_path: string;
-        created_at: string;
-        status: string;
-      }>;
-      if (candidateJobs.length === 0) return [];
-
-      const jobIds = candidateJobs.map((j) => j.id);
-      const { data: schedules, error: schedErr } = await admin
-        .from('publish_schedules')
-        .select('job_id, creator_id, scheduled_at')
-        .in('job_id', jobIds)
-        .order('scheduled_at', { ascending: false });
-
-      if (schedErr) throw schedErr;
-      const latestScheduleByJob = new Map<string, string>();
-      for (const row of (schedules ?? []) as Array<{
-        job_id: string;
-        creator_id: string;
-        scheduled_at: string;
-      }>) {
-        const key = `${row.creator_id}:${row.job_id}`;
-        if (!latestScheduleByJob.has(key)) {
-          latestScheduleByJob.set(key, row.scheduled_at);
+          storage_path: string;
+          created_at: string;
+        }>;
+        if (candidateInputs.length === 0) {
+          break;
         }
+
+        const jobIds = Array.from(new Set(candidateInputs.map((i) => i.job_id)));
+        const [runsRes, jobsRes] = await Promise.all([
+          admin
+            .from('render_runs')
+            .select('job_id, creator_id, status, finished_at')
+            .in('job_id', jobIds)
+            .eq('status', 'succeeded'),
+          admin
+            .from('content_jobs')
+            .select('id, creator_id, status, updated_at')
+            .in('id', jobIds),
+        ]);
+
+        if (runsRes.error) throw runsRes.error;
+        if (jobsRes.error) throw jobsRes.error;
+
+        const latestSucceededRenderMsByJob = new Map<string, number>();
+        for (const run of (runsRes.data ?? []) as Array<{
+          job_id: string;
+          creator_id: string;
+          finished_at: string | null;
+        }>) {
+          if (!run.finished_at) continue;
+          const finishedMs = new Date(run.finished_at).getTime();
+          if (Number.isNaN(finishedMs)) continue;
+          const key = `${run.creator_id}:${run.job_id}`;
+          const prev = latestSucceededRenderMsByJob.get(key);
+          if (prev === undefined || finishedMs > prev) {
+            latestSucceededRenderMsByJob.set(key, finishedMs);
+          }
+        }
+
+        const jobMap = new Map(
+          ((jobsRes.data ?? []) as Array<{
+            id: string;
+            creator_id: string;
+            status: string;
+            updated_at?: string | null;
+          }>).map((j) => [`${j.creator_id}:${j.id}`, j]),
+        );
+
+        for (const inp of candidateInputs) {
+          const key = `${inp.creator_id}:${inp.job_id}`;
+          const job = jobMap.get(key);
+          if (!job) continue;
+
+          const latestRenderMs = latestSucceededRenderMsByJob.get(key);
+          let shouldDelete = false;
+
+          if (POST_RENDER_INPUT_STATUSES.has(job.status)) {
+            shouldDelete =
+              latestRenderMs !== undefined &&
+              latestRenderMs <= postRenderCutoffMs;
+          } else if (FAILED_OR_ARCHIVED_INPUT_STATUSES.has(job.status)) {
+            if (
+              latestRenderMs !== undefined &&
+              latestRenderMs <= postRenderCutoffMs
+            ) {
+              shouldDelete = true;
+            } else {
+              const inputCreatedMs = new Date(inp.created_at).getTime();
+              const jobUpdatedMs = job.updated_at
+                ? new Date(job.updated_at).getTime()
+                : inputCreatedMs;
+              const referenceMs = Math.max(inputCreatedMs, jobUpdatedMs);
+              shouldDelete =
+                !Number.isNaN(referenceMs) && referenceMs <= failedCutoffMs;
+            }
+          }
+
+          if (shouldDelete) {
+            eligible.push({
+              id: inp.id,
+              creator_id: inp.creator_id,
+              storage_path: inp.storage_path,
+            });
+            if (eligible.length >= RETENTION_BATCH_SIZE) {
+              break;
+            }
+          }
+        }
+
+        if (candidateInputs.length < RETENTION_BATCH_SIZE) {
+          break;
+        }
+        offset += RETENTION_BATCH_SIZE;
       }
 
+      return eligible;
+    },
+    async listExpiredRenders(cutoffIso) {
       const cutoffMs = new Date(cutoffIso).getTime();
-      return candidateJobs
-        .filter((job) => {
+      const eligible: ExpiredRenderRecord[] = [];
+      let offset = 0;
+
+      while (
+        eligible.length < RETENTION_BATCH_SIZE &&
+        offset < RETENTION_MAX_SCAN_ROWS
+      ) {
+        const { data: jobs, error } = await admin
+          .from('content_jobs')
+          .select('id, creator_id, final_video_path, created_at, status')
+          .not('final_video_path', 'is', null)
+          .neq('status', 'archived')
+          .order('created_at', { ascending: true })
+          .range(offset, offset + RETENTION_BATCH_SIZE - 1);
+
+        if (error) throw error;
+        const candidateJobs = (jobs ?? []) as Array<{
+          id: string;
+          creator_id: string;
+          final_video_path: string;
+          created_at: string;
+          status: string;
+        }>;
+        if (candidateJobs.length === 0) {
+          break;
+        }
+
+        const jobIds = candidateJobs.map((j) => j.id);
+        const { data: schedules, error: schedErr } = await admin
+          .from('publish_schedules')
+          .select('job_id, creator_id, scheduled_at')
+          .in('job_id', jobIds)
+          .order('scheduled_at', { ascending: false });
+
+        if (schedErr) throw schedErr;
+        const latestScheduleByJob = new Map<string, string>();
+        for (const row of (schedules ?? []) as Array<{
+          job_id: string;
+          creator_id: string;
+          scheduled_at: string;
+        }>) {
+          const key = `${row.creator_id}:${row.job_id}`;
+          if (!latestScheduleByJob.has(key)) {
+            latestScheduleByJob.set(key, row.scheduled_at);
+          }
+        }
+
+        for (const job of candidateJobs) {
           const key = `${job.creator_id}:${job.id}`;
           const referenceTime =
             latestScheduleByJob.get(key) ?? job.created_at;
-          return new Date(referenceTime).getTime() <= cutoffMs;
-        })
-        .map((job) => ({
-          id: job.id,
-          creator_id: job.creator_id,
-          final_video_path: job.final_video_path,
-        }));
+          if (new Date(referenceTime).getTime() <= cutoffMs) {
+            eligible.push({
+              id: job.id,
+              creator_id: job.creator_id,
+              final_video_path: job.final_video_path,
+            });
+            if (eligible.length >= RETENTION_BATCH_SIZE) {
+              break;
+            }
+          }
+        }
+
+        if (candidateJobs.length < RETENTION_BATCH_SIZE) {
+          break;
+        }
+        offset += RETENTION_BATCH_SIZE;
+      }
+
+      return eligible;
     },
     async listBaseRenderPaths(jobId, creatorId) {
       const paths = new Set<string>();

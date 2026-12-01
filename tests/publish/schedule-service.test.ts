@@ -1,10 +1,17 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
+  createSupabasePublishDeps,
+  escapeTelegramHtml,
   formatCleanTikTokCaption,
+  formatScheduleChecklistText,
   markSchedulePublished,
   scheduleJobPublish,
+  sendTelegramBotMessage,
 } from '@/lib/publish/schedule-service';
-import { createBufferPublisherAdapter } from '@/lib/adapters/publisher/buffer';
+import {
+  BufferPublishError,
+  createBufferPublisherAdapter,
+} from '@/lib/adapters/publisher/buffer';
 import { encryptSecret } from '@/lib/security/crypto';
 import {
   ADMIN_ASSIST_COOKIE_NAME,
@@ -12,6 +19,7 @@ import {
   signAssistCookie,
   signSessionCookie,
 } from '@/lib/auth/session';
+import { InvalidJobTransitionError } from '@/lib/jobs/state-machine';
 import {
   PATCH as publishPatchRoute,
   POST as publishPostRoute,
@@ -442,5 +450,213 @@ describe('/api/jobs/[id]/publish route & manual_share', () => {
       { params: Promise.resolve({ id: jobId }) },
     );
     expect(patchRes.status).toBe(403);
+  });
+
+  it('uses Telegram HTML parse_mode and escapes user/LLM/enum/URL values for manual_share notifications', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"ok":true}', { status: 200 }));
+    const checklistText = formatScheduleChecklistText({
+      scheduleId: 'sched-1',
+      jobId: 'job-1',
+      creatorId: 'c1',
+      telegramUserId: 99,
+      title: 'Promo <Pedas> & Gurih',
+      cleanCaption: 'Cobain <Rendang> & Sambal_enak!\n\n#kuliner_id',
+      soundNote: 'Mood <chill> & beat_cepat',
+      productLinkNote: 'Keranjang <1> & 2',
+      isAigc: true,
+      publishMode: 'notify_me',
+      provider: 'manual_share',
+      scheduledAt: '2026-12-01T09:00:00Z',
+      finalVideoUrl: 'https://cdn.example.com/c1/job_1/final.mp4?a=1&b=<2>',
+      kind: 'scheduled',
+    });
+
+    expect(checklistText).toContain('<b>');
+    expect(checklistText).not.toContain('*Jadwal Publish Siap!*');
+    expect(checklistText).toContain('Promo &lt;Pedas&gt; &amp; Gurih');
+    expect(checklistText).toContain('Cobain &lt;Rendang&gt; &amp; Sambal_enak!');
+    expect(checklistText).toContain('https://cdn.example.com/c1/job_1/final.mp4?a=1&amp;b=&lt;2&gt;');
+    expect(escapeTelegramHtml('a & b < c > d')).toBe('a &amp; b &lt; c &gt; d');
+
+    await sendTelegramBotMessage('bot-tok', 99, checklistText, undefined, fetchMock);
+    const [, init] = fetchMock.mock.calls[0];
+    const parsedBody = JSON.parse(String(init?.body));
+    expect(parsedBody.parse_mode).toBe('HTML');
+  });
+
+  it('rejects markSchedulePublished when schedule.job_id does not match job.id', async () => {
+    await expect(
+      markSchedulePublished(
+        {
+          actorId: 'c1',
+          effectiveCreatorId: 'c1',
+          role: 'creator',
+          isAdminAssist: false,
+        },
+        { scheduleId: 'sched-b', jobId: 'job-a' },
+        {
+          fetchScheduleAndJob: async () => ({
+            schedule: {
+              id: 'sched-b',
+              job_id: 'job-b',
+              creator_id: 'c1',
+              provider: 'buffer',
+              publish_mode: 'notify_me',
+              scheduled_at: '2026-12-01T09:00:00Z',
+              reminder_sent_at: null,
+              external_post_id: 'buf_b',
+              status: 'notified',
+              response_payload: null,
+              created_at: '2026-12-01T08:00:00Z',
+            },
+            job: {
+              id: 'job-a',
+              creator_id: 'c1',
+              mode: 'product_promo',
+              status: 'scheduled',
+            },
+          }),
+          updateSchedulePublished: vi.fn(),
+          updateJobPublished: vi.fn(),
+        },
+      ),
+    ).rejects.toThrow(/cocok|tidak ditemukan/i);
+  });
+
+  it('allows markJobScheduled to transition failed -> scheduled clearing failure fields and throws InvalidJobTransitionError on 0 rows', async () => {
+    const updatePayloads: unknown[] = [];
+    const statusFilters: unknown[] = [];
+    let returnRow: { id: string } | null = { id: 'job-1' };
+
+    const fakeAdmin = {
+      from: () => ({
+        update(patch: unknown) {
+          updatePayloads.push(patch);
+          return {
+            eq() {
+              return this;
+            },
+            in(_col: string, vals: unknown[]) {
+              statusFilters.push(vals);
+              return this;
+            },
+            select() {
+              return {
+                maybeSingle: async () => ({ data: returnRow, error: null }),
+              };
+            },
+          };
+        },
+      }),
+    };
+
+    const deps = createSupabasePublishDeps(fakeAdmin as never, KEY);
+    await deps.markJobScheduled('job-1', 'c1');
+
+    expect(statusFilters[0]).toEqual(['awaiting_video_approval', 'failed']);
+    expect(updatePayloads[0]).toEqual({
+      status: 'scheduled',
+      error_message: null,
+      last_failed_stage: null,
+    });
+
+    returnRow = null;
+    await expect(deps.markJobScheduled('job-1', 'c1')).rejects.toBeInstanceOf(
+      InvalidJobTransitionError,
+    );
+  });
+
+  it('maps BufferPublishError statusCode cleanly in POST /api/jobs/[id]/publish instead of 500', async () => {
+    const signingSecret = 'a'.repeat(32);
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://proj.supabase.co');
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon-key');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service-role-key');
+    vi.stubEnv('GEMINI_API_KEY', 'gemini-key');
+    vi.stubEnv('APP_SIGNING_SECRET', signingSecret);
+    vi.stubEnv('TOKEN_ENCRYPTION_KEY', KEY);
+    vi.stubEnv('RENDER_CALLBACK_SECRET', 'b'.repeat(32));
+    vi.stubEnv('TELEGRAM_BOT_TOKEN', 'bot-token');
+    vi.stubEnv('TELEGRAM_WEBHOOK_SECRET', 'webhook-secret');
+    vi.stubEnv('CRON_SECRET', 'cron-secret');
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.example.com');
+
+    const creatorId = '11111111-1111-4111-8111-111111111111';
+    const jobId = '55555555-5555-4555-8555-555555555551';
+    const sessionCookie = signSessionCookie(
+      { creatorId, role: 'creator' },
+      signingSecret,
+    );
+    const encToken = encryptSecret('buf_tok', KEY);
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/rest/v1/content_jobs')) {
+        return new Response(
+          JSON.stringify({
+            id: jobId,
+            creator_id: creatorId,
+            mode: 'product_promo',
+            status: 'awaiting_video_approval',
+            title: 'Test',
+            caption_text: 'Halo',
+            hashtags: ['#fyp'],
+            sound_note: null,
+            product_link_note: null,
+            is_aigc: false,
+            final_video_url: 'https://cdn.example.com/v.mp4',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/rest/v1/creators')) {
+        return new Response(
+          JSON.stringify({
+            id: creatorId,
+            buffer_channel_id: 'ch_1',
+            buffer_token_enc: encToken,
+            telegram_user_id: null,
+            default_publish_mode: 'notify_me',
+            timezone: 'Asia/Jakarta',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('api.buffer.com/graphql')) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              createPost: {
+                __typename: 'MutationError',
+                message: 'Invalid Buffer channel',
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('null', { status: 404 });
+    });
+
+    const res = await publishPostRoute(
+      new Request(`https://app.example.com/api/jobs/${jobId}/publish`, {
+        method: 'POST',
+        headers: {
+          Cookie: `${SESSION_COOKIE_NAME}=${sessionCookie}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          provider: 'buffer',
+          publishMode: 'notify_me',
+          scheduledAt: '2026-12-01T12:00:00Z',
+        }),
+      }),
+      { params: Promise.resolve({ id: jobId }) },
+    );
+
+    expect(res.status).toBe(400);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    const json = (await res.json()) as { error: string };
+    expect(json.error).toContain('Invalid Buffer channel');
+    expect(new BufferPublishError('x', 502).statusCode).toBe(502);
   });
 });

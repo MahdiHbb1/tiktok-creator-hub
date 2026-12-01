@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  createSupabaseRetentionDeps,
+  formatDailyBriefTelegramText,
   runDailyBriefCron,
   runRetentionCleanup,
   runScheduleReminders,
@@ -247,5 +249,241 @@ describe('schedule reminders & cron auth', () => {
       '2026-12-01',
       '2026-12-01T00:00:00.000Z',
     );
+  });
+
+  it('formats Daily Brief Telegram text with valid HTML escaping for modes and user/LLM strings', () => {
+    const html = formatDailyBriefTelegramText('Asep & <Co>', '2026-12-01', {
+      ideas: [
+        {
+          title: 'Resep <Kilat> & Hemat',
+          suggested_mode: 'product_promo',
+          hook: '100% <Asli> & Enak',
+          angle: 'Bahas fitur_utama & harga < 50rb',
+          sound_note: 'Beat ceria',
+        },
+        {
+          title: 'Vlog Harian',
+          suggested_mode: 'vlog_affiliate',
+          hook: 'Review jujur > hype',
+          angle: 'Pakai sehari-hari',
+          sound_note: '',
+        },
+        {
+          title: 'Fakta Unik',
+          suggested_mode: 'faceless_ai',
+          hook: 'Tahukah & fakta',
+          angle: 'Visual motion card',
+          sound_note: '',
+        },
+      ],
+    });
+
+    expect(html).toContain('<b>Daily Brief (2026-12-01)</b>');
+    expect(html).toContain('Halo Asep &amp; &lt;Co&gt;!');
+    expect(html).toContain('<b>Resep &lt;Kilat&gt; &amp; Hemat</b> (product_promo)');
+    expect(html).toContain('(vlog_affiliate)');
+    expect(html).toContain('(faceless_ai)');
+    expect(html).toContain('Review jujur &gt; hype');
+    expect(html).toContain('harga &lt; 50rb');
+    expect(html).not.toContain('*Daily Brief');
+  });
+
+  it('enforces 48h post-render vs 7d failed/archived retention rules and paginates deterministically without limit(200) starvation', async () => {
+    const now = new Date('2026-12-15T00:00:00Z');
+    const cutoff48h = new Date(now.getTime() - 48 * 3600 * 1000).toISOString();
+
+    // 205 non-expired inputs created first, followed by expired inputs to verify pagination prevents starvation.
+    const fillerInputs = Array.from({ length: 205 }, (_, idx) => ({
+      id: `in-active-${idx}`,
+      job_id: 'j-active',
+      creator_id: 'c1',
+      storage_path: `c1/j-active/f-${idx}.mp4`,
+      created_at: '2026-12-01T00:00:00Z',
+    }));
+
+    const inputsDataset = [
+      ...fillerInputs,
+      // Post-render job whose input is >48h old, BUT latest succeeded render finished only 10h ago -> MUST NOT delete!
+      {
+        id: 'in-recent-rerender',
+        job_id: 'j-recent-render',
+        creator_id: 'c1',
+        storage_path: 'c1/j-recent-render/raw.mp4',
+        created_at: '2026-12-01T00:00:00Z',
+      },
+      // Post-render job whose latest succeeded render finished 60h ago -> MUST delete!
+      {
+        id: 'in-old-render',
+        job_id: 'j-old-render',
+        creator_id: 'c1',
+        storage_path: 'c1/j-old-render/raw.mp4',
+        created_at: '2026-12-12T00:00:00Z',
+      },
+      // Failed job updated 3 days ago (< 7d) without succeeded render -> MUST NOT delete!
+      {
+        id: 'in-failed-3d',
+        job_id: 'j-failed-3d',
+        creator_id: 'c1',
+        storage_path: 'c1/j-failed-3d/raw.mp4',
+        created_at: '2026-12-10T00:00:00Z',
+      },
+      // Failed job updated 8 days ago (>= 7d) -> MUST delete!
+      {
+        id: 'in-failed-8d',
+        job_id: 'j-failed-8d',
+        creator_id: 'c1',
+        storage_path: 'c1/j-failed-8d/raw.mp4',
+        created_at: '2026-12-06T00:00:00Z',
+      },
+      // Archived job updated 8 days ago (>= 7d) -> MUST delete!
+      {
+        id: 'in-archived-8d',
+        job_id: 'j-archived-8d',
+        creator_id: 'c1',
+        storage_path: 'c1/j-archived-8d/raw.mp4',
+        created_at: '2026-12-06T00:00:00Z',
+      },
+    ];
+
+    const jobsRows = [
+      {
+        id: 'j-active',
+        creator_id: 'c1',
+        status: 'awaiting_visual_approval',
+        updated_at: '2026-12-14T20:00:00Z',
+      },
+      {
+        id: 'j-recent-render',
+        creator_id: 'c1',
+        status: 'awaiting_video_approval',
+        updated_at: '2026-12-14T14:00:00Z',
+      },
+      {
+        id: 'j-old-render',
+        creator_id: 'c1',
+        status: 'scheduled',
+        updated_at: '2026-12-12T12:00:00Z',
+      },
+      {
+        id: 'j-failed-3d',
+        creator_id: 'c1',
+        status: 'failed',
+        updated_at: '2026-12-12T00:00:00Z',
+      },
+      {
+        id: 'j-failed-8d',
+        creator_id: 'c1',
+        status: 'failed',
+        updated_at: '2026-12-07T00:00:00Z',
+      },
+      {
+        id: 'j-archived-8d',
+        creator_id: 'c1',
+        status: 'archived',
+        updated_at: '2026-12-07T00:00:00Z',
+      },
+    ];
+
+    const renderRunRows = [
+      // j-recent-render had an old render AND a recent re-render 10h ago; latest succeeded is 10h ago!
+      {
+        job_id: 'j-recent-render',
+        creator_id: 'c1',
+        status: 'succeeded',
+        finished_at: '2026-12-10T00:00:00Z',
+      },
+      {
+        job_id: 'j-recent-render',
+        creator_id: 'c1',
+        status: 'succeeded',
+        finished_at: '2026-12-14T14:00:00Z',
+      },
+      {
+        job_id: 'j-old-render',
+        creator_id: 'c1',
+        status: 'succeeded',
+        finished_at: '2026-12-12T12:00:00Z',
+      },
+    ];
+
+    const orderCalls: string[] = [];
+    const fakeAdmin = {
+      from(table: string) {
+        if (table === 'job_inputs') {
+          let rangeFrom = 0;
+          let rangeTo = 999;
+          return {
+            select() {
+              return this;
+            },
+            is() {
+              return this;
+            },
+            order(col: string) {
+              orderCalls.push(`job_inputs:${col}`);
+              return this;
+            },
+            range(from: number, to: number) {
+              rangeFrom = from;
+              rangeTo = to;
+              return Promise.resolve({
+                data: inputsDataset.slice(rangeFrom, rangeTo + 1),
+                error: null,
+              });
+            },
+            limit(n: number) {
+              return Promise.resolve({
+                data: inputsDataset.slice(0, n),
+                error: null,
+              });
+            },
+          };
+        }
+        if (table === 'render_runs') {
+          let jobFilter: string[] = [];
+          return {
+            select() {
+              return this;
+            },
+            in(_col: string, ids: string[]) {
+              jobFilter = ids;
+              return this;
+            },
+            eq() {
+              return Promise.resolve({
+                data: renderRunRows.filter((r) => jobFilter.includes(r.job_id)),
+                error: null,
+              });
+            },
+          };
+        }
+        if (table === 'content_jobs') {
+          let jobFilter: string[] = [];
+          return {
+            select() {
+              return this;
+            },
+            in(_col: string, ids: string[]) {
+              jobFilter = ids;
+              return Promise.resolve({
+                data: jobsRows.filter((j) => jobFilter.includes(j.id)),
+                error: null,
+              });
+            },
+          };
+        }
+        throw new Error(`Unexpected table ${table}`);
+      },
+    };
+
+    const retentionDeps = createSupabaseRetentionDeps(fakeAdmin as never);
+    const expired = await retentionDeps.listExpiredInputs(cutoff48h, now.toISOString());
+
+    expect(orderCalls).toContain('job_inputs:created_at');
+    expect(expired.map((e) => e.id)).toEqual([
+      'in-old-render',
+      'in-failed-8d',
+      'in-archived-8d',
+    ]);
   });
 });

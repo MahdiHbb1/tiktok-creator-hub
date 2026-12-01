@@ -12,6 +12,7 @@ import {
 import type { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import {
   assertValidJobTransition,
+  InvalidJobTransitionError,
   type JobStatus,
 } from '@/lib/jobs/state-machine';
 import { createBufferPublisherAdapter } from '@/lib/adapters/publisher/buffer';
@@ -135,6 +136,16 @@ export function formatCleanTikTokCaption(
 }
 
 /**
+ * Escapes untrusted/interpolated text for Telegram `parse_mode: 'HTML'`.
+ */
+export function escapeTelegramHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+/**
  * Formats the private Telegram checklist reminder for the creator (never sent to Buffer).
  */
 export function formatScheduleChecklistText(
@@ -142,35 +153,49 @@ export function formatScheduleChecklistText(
 ): string {
   const header =
     input.kind === 'due_reminder'
-      ? '⏰ *Waktunya Posting TikTok!*'
-      : '📅 *Jadwal Publish Siap!*';
+      ? '⏰ <b>Waktunya Posting TikTok!</b>'
+      : '📅 <b>Jadwal Publish Siap!</b>';
+  const modeLabel =
+    input.publishMode === 'auto_publish' ? 'Auto Publish' : 'Notify Me';
   const lines: string[] = [
     header,
-    input.title ? `Judul: ${input.title}` : `Job ID: ${input.jobId}`,
-    `Mode: ${input.publishMode === 'auto_publish' ? 'Auto Publish' : 'Notify Me'} (${input.provider})`,
-    `Jadwal: ${input.scheduledAt}`,
+    input.title
+      ? `Judul: ${escapeTelegramHtml(input.title)}`
+      : `Job ID: ${escapeTelegramHtml(input.jobId)}`,
+    `Mode: ${escapeTelegramHtml(modeLabel)} (${escapeTelegramHtml(input.provider)})`,
+    `Jadwal: ${escapeTelegramHtml(input.scheduledAt)}`,
   ];
 
   if (input.cleanCaption) {
-    lines.push('', '📝 *Caption Siap Salin:*', input.cleanCaption);
+    lines.push(
+      '',
+      '📝 <b>Caption Siap Salin:</b>',
+      escapeTelegramHtml(input.cleanCaption),
+    );
   }
   if (input.soundNote?.trim()) {
-    lines.push('', `🎵 *Catatan Sound:* ${input.soundNote.trim()}`);
+    lines.push(
+      '',
+      `🎵 <b>Catatan Sound:</b> ${escapeTelegramHtml(input.soundNote.trim())}`,
+    );
   }
   if (input.productLinkNote?.trim()) {
     lines.push(
-      `🛒 *Keranjang / Produk:* ${input.productLinkNote.trim()}`,
+      `🛒 <b>Keranjang / Produk:</b> ${escapeTelegramHtml(input.productLinkNote.trim())}`,
     );
   }
   if (input.isAigc) {
     lines.push(
-      '🤖 *Pengingat AIGC:* Aktifkan label "AI-generated content" saat upload di TikTok.',
+      '🤖 <b>Pengingat AIGC:</b> Aktifkan label "AI-generated content" saat upload di TikTok.',
     );
   }
   if (input.finalVideoUrl && input.provider === 'manual_share') {
-    lines.push('', `🎬 *Video:* ${input.finalVideoUrl}`);
+    lines.push('', `🎬 <b>Video:</b> ${escapeTelegramHtml(input.finalVideoUrl)}`);
   }
-  lines.push('', 'Setelah tayang di TikTok, tekan tombol *✅ Sudah Tayang*.');
+  lines.push(
+    '',
+    'Setelah tayang di TikTok, tekan tombol <b>✅ Sudah Tayang</b>.',
+  );
   return lines.join('\n');
 }
 
@@ -195,7 +220,7 @@ export async function sendTelegramBotMessage(
       body: JSON.stringify({
         chat_id: chatId,
         text,
-        parse_mode: 'Markdown',
+        parse_mode: 'HTML',
         ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     },
@@ -409,6 +434,9 @@ export async function markSchedulePublished(
   ) {
     throw new ForbiddenError('Forbidden: creator ownership mismatch');
   }
+  if (schedule && schedule.job_id !== job.id) {
+    throw new NotFoundError('Jadwal publish tidak cocok dengan job ini.');
+  }
 
   if (
     job.status === 'published' &&
@@ -504,23 +532,37 @@ export function createSupabasePublishDeps(
       return data as unknown as PublishScheduleRecord;
     },
     async markJobScheduled(jobId, creatorId) {
-      const { error } = await admin
+      const { data, error } = await admin
         .from('content_jobs')
-        .update({ status: 'scheduled' })
+        .update({
+          status: 'scheduled',
+          error_message: null,
+          last_failed_stage: null,
+        })
         .eq('id', jobId)
         .eq('creator_id', creatorId)
-        .eq('status', 'awaiting_video_approval');
+        .in('status', ['awaiting_video_approval', 'failed'])
+        .select('id')
+        .maybeSingle();
       if (error) throw error;
+      if (!data) {
+        throw new InvalidJobTransitionError(
+          'Status job berubah sebelum jadwal publish disimpan.',
+        );
+      }
     },
     async fetchScheduleAndJob({ scheduleId, jobId, creatorId }) {
       let schedule: PublishScheduleRecord | null = null;
       if (scheduleId) {
-        const { data, error } = await admin
+        let query = admin
           .from('publish_schedules')
           .select('*')
           .eq('id', scheduleId)
-          .eq('creator_id', creatorId)
-          .maybeSingle();
+          .eq('creator_id', creatorId);
+        if (jobId) {
+          query = query.eq('job_id', jobId);
+        }
+        const { data, error } = await query.maybeSingle();
         if (error) throw error;
         schedule = (data as unknown as PublishScheduleRecord | null) ?? null;
         if (!schedule) {
@@ -543,6 +585,9 @@ export function createSupabasePublishDeps(
       if (!targetJobId) {
         return null;
       }
+      if (schedule && schedule.job_id !== targetJobId) {
+        return null;
+      }
 
       const { data: jobData, error: jobErr } = await admin
         .from('content_jobs')
@@ -553,6 +598,9 @@ export function createSupabasePublishDeps(
 
       if (jobErr) throw jobErr;
       if (!jobData) return null;
+      if (schedule && schedule.job_id !== (jobData as { id: string }).id) {
+        return null;
+      }
 
       return {
         schedule,

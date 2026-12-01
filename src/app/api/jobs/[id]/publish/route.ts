@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { BufferPublishError } from '@/lib/adapters/publisher/buffer';
 import { assertCanPublish, resolveAuthContext } from '@/lib/auth/session';
 import { CreatorValidationError, jsonOk, parseJsonBody } from '@/lib/creator/dna-service';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
@@ -10,6 +11,16 @@ import {
   markSchedulePublished,
   scheduleJobPublish,
 } from '@/lib/publish/schedule-service';
+
+function handlePublishRouteError(err: unknown): NextResponse {
+  if (err instanceof BufferPublishError) {
+    return NextResponse.json(
+      { error: err.message },
+      { status: err.statusCode, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  return handleJobApiError(err);
+}
 
 const PublishPostBodySchema = z
   .object({
@@ -96,7 +107,7 @@ export async function POST(
 
     return jsonOk({ schedule }, 201);
   } catch (err) {
-    return handleJobApiError(err);
+    return handlePublishRouteError(err);
   }
 }
 
@@ -127,6 +138,6 @@ export async function PATCH(
 
     return jsonOk(result);
   } catch (err) {
-    return handleJobApiError(err);
+    return handlePublishRouteError(err);
   }
 }

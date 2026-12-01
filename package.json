@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "worker:render": "tsx worker/render.ts"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

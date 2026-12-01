@@ -1,0 +1,476 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  buildProductPromoArgs,
+  buildVlogAutoTrimArgs,
+  buildSubtitleOnlyArgs,
+  computeKeepSegmentsFromSilence,
+} from '../../worker/ffmpeg-commands';
+import {
+  parseEdgeTtsSubtitles,
+  synthesizeWithEdgeTts,
+} from '../../worker/tts-edge';
+import { executeRenderJob } from '../../worker/render';
+import { verifyHmac } from '@/lib/security/crypto';
+
+describe('ffmpeg-commands', () => {
+  it('produces 1080x1920 H.264 CRF 23 args with silent track when audioMode=silent_or_native on photo', () => {
+    const args = buildProductPromoArgs({
+      imagePaths: ['/tmp/img1.jpg'],
+      durationsSec: [4],
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/out.mp4',
+    });
+    expect(args).toContain('libx264');
+    expect(args).toContain('23');
+    expect(args.join(' ')).toContain('1080');
+    expect(args.join(' ')).toContain('1920');
+    expect(args.join(' ')).toContain('anullsrc');
+  });
+
+  it('produces loudnorm + 9:16 crop + ass subtitle args for vlog_affiliate and fast subtitle_only re-render', () => {
+    const vlog = buildVlogAutoTrimArgs({
+      inputPath: '/tmp/vlog.mp4',
+      assPath: '/tmp/sub.ass',
+      keepSegments: [{ start: 0.2, end: 12.4 }],
+      outputPath: '/tmp/out.mp4',
+    });
+    expect(vlog.join(' ')).toContain('loudnorm');
+    expect(vlog.join(' ')).toContain('ass=');
+    expect(vlog.join(' ')).toContain('1080');
+    expect(vlog.join(' ')).toContain('1920');
+
+    const fast = buildSubtitleOnlyArgs({
+      baseVideoPath: '/tmp/base.mp4',
+      assPath: '/tmp/sub.ass',
+      outputPath: '/tmp/out.mp4',
+    });
+    expect(fast).toContain('-c:a');
+    expect(fast).toContain('copy');
+    expect(fast.join(' ')).toContain('ass=');
+  });
+
+  it('adds blurred vertical canvas filter when blurBackdropFlags is true and rejects newline injection in file paths', () => {
+    const args = buildProductPromoArgs({
+      imagePaths: ['/tmp/cf-square.png'],
+      durationsSec: [3],
+      blurBackdropFlags: [true],
+      audioMode: 'edge_tts',
+      audioPath: '/tmp/vo.mp3',
+      outputPath: '/tmp/out.mp4',
+    });
+    expect(args.join(' ')).toContain('boxblur');
+    expect(args.join(' ')).toContain('overlay=');
+    expect(args.join(' ')).not.toContain('anullsrc');
+
+    expect(() =>
+      buildSubtitleOnlyArgs({
+        baseVideoPath: '/tmp/base.mp4\nrm -rf /',
+        assPath: '/tmp/sub.ass',
+        outputPath: '/tmp/out.mp4',
+      }),
+    ).toThrow(/Invalid/i);
+  });
+
+  it('computes keep segments by removing long silence pauses from FFmpeg silencedetect output', () => {
+    const stderr = [
+      '[silencedetect @ 0x1] silence_start: 0.0',
+      '[silencedetect @ 0x1] silence_end: 1.5 | silence_duration: 1.5',
+      '[silencedetect @ 0x1] silence_start: 4.0',
+      '[silencedetect @ 0x1] silence_end: 6.0 | silence_duration: 2.0',
+    ].join('\n');
+
+    const segments = computeKeepSegmentsFromSilence(stderr, 10.0);
+    expect(segments.length).toBe(2);
+    expect(segments[0].start).toBeGreaterThanOrEqual(1.3);
+    expect(segments[0].end).toBeLessThanOrEqual(4.2);
+    expect(segments[1].start).toBeGreaterThanOrEqual(5.8);
+    expect(segments[1].end).toBe(10.0);
+  });
+});
+
+describe('tts-edge', () => {
+  it('parses VTT/SRT subtitles into WordTiming[] and runs edge-tts with shell: false, falling back gracefully on error', async () => {
+    const parsed = parseEdgeTtsSubtitles(
+      'WEBVTT\n\n00:00:00.000 --> 00:00:00.600\nHalo dunia\n',
+    );
+    expect(parsed).toEqual([
+      { word: 'Halo', start_ms: 0, end_ms: 300 },
+      { word: 'dunia', start_ms: 300, end_ms: 600 },
+    ]);
+
+    const workDir = mkdtempSync(path.join(tmpdir(), 'tts-test-'));
+    try {
+      const execOk = vi.fn().mockImplementation(async (_cmd: string, args: string[], opts: { shell?: boolean }) => {
+        expect(opts.shell).toBe(false);
+        const mediaIdx = args.indexOf('--write-media');
+        const subsIdx = args.indexOf('--write-subtitles');
+        writeFileSync(args[mediaIdx + 1], Buffer.from('ID3fake'));
+        writeFileSync(args[subsIdx + 1], 'WEBVTT\n\n00:00:00.000 --> 00:00:00.400\nKopi\n');
+        return { stdout: '', stderr: '' };
+      });
+
+      const okRes = await synthesizeWithEdgeTts('Kopi', 'id-ID-GadisNeural', workDir, { execFileFn: execOk });
+      expect('audioPath' in okRes).toBe(true);
+      if ('audioPath' in okRes) {
+        expect(okRes.wordTimings).toHaveLength(1);
+        expect(okRes.wordTimings[0].word).toBe('Kopi');
+      }
+
+      const failRes = await synthesizeWithEdgeTts('Kopi', 'id-ID-GadisNeural', workDir, {
+        execFileFn: async () => {
+          throw new Error('edge-tts endpoint 403');
+        },
+      });
+      expect(failRes).toEqual({ fallbackCaptionOnly: true });
+    } finally {
+      rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('worker/render sandbox & least-privilege execution', () => {
+  it('aborts all Playwright network requests before setContent, uses shell:false for FFmpeg, uploads MP4, and sends HMAC callback', async () => {
+    const secret = 'r'.repeat(32);
+    const routeCallbacks: Array<(route: { abort: () => Promise<void> }) => unknown> = [];
+    const aborted = vi.fn().mockResolvedValue(undefined);
+    const setContentMock = vi.fn().mockImplementation(async () => {
+      // Simulate triggering route interceptor
+      for (const cb of routeCallbacks) {
+        await cb({ abort: aborted });
+      }
+    });
+
+    const manifestPayload = {
+      jobId: 'job-1',
+      renderRunId: 'run-1',
+      creatorId: 'c1',
+      mode: 'faceless_ai' as const,
+      audioMode: 'edge_tts' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Fakta Kopi',
+      hookText: 'Hook Kopi',
+      voiceoverScript: 'Kopi enak.',
+      isAigc: true,
+      uploadPath: 'c1/job-1/deadbeef000011112222333344445555.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: 'c1/job-1/base-run-1.mp4',
+      baseUploadUrl: 'https://storage.test/upload/base.mp4',
+      scenes: [
+        {
+          id: 'sc-1',
+          scene_index: 0,
+          duration_sec: 3,
+          narration_text: 'Kopi enak.',
+          on_screen_text: 'Fakta Kopi',
+          visual_type: 'html_motion_card' as const,
+          motion_preset: 'static_card' as const,
+          downloadUrl: null,
+        },
+      ],
+      inputs: [],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const fetchCalls: Array<{ url: string; method: string; headers: Record<string, string>; bodyText?: string }> = [];
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.includes('/api/internal/render-manifest')) {
+        fetchCalls.push({ url, method, headers });
+        return new Response(JSON.stringify(manifestPayload), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.startsWith('https://storage.test/upload/')) {
+        fetchCalls.push({ url, method, headers });
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        fetchCalls.push({ url, method, headers, bodyText: String(init?.body ?? '') });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    });
+
+    const execCalls: Array<{ cmd: string; args: string[]; shell?: boolean }> = [];
+    const fakeExecFile = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell?: boolean }) => {
+      execCalls.push({ cmd, args, shell: opts?.shell });
+      if (cmd === 'ffmpeg') {
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') {
+          writeFileSync(outPath, Buffer.from('FAKE_MP4'));
+        }
+      }
+      return { stdout: '3.0\n', stderr: '' };
+    });
+
+    await executeRenderJob(
+      {
+        jobId: 'job-1',
+        renderRunId: 'run-1',
+        manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=job-1&render_run_id=run-1',
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      {
+        fetchFn: fakeFetch as unknown as typeof fetch,
+        execFileFn: fakeExecFile,
+        synthesizeTtsFn: async () => ({ fallbackCaptionOnly: true }),
+        launchBrowserFn: async () => ({
+          newPage: async () => ({
+            route: async (pattern: string, handler: (route: { abort: () => Promise<void> }) => unknown) => {
+              expect(pattern).toBe('**/*');
+              routeCallbacks.push(handler);
+            },
+            setContent: setContentMock,
+            screenshot: async ({ path: outPath }: { path: string }) => {
+              const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+              writeFileSync(outPath, buf);
+              return buf;
+            },
+          }),
+          close: async () => undefined,
+        }),
+      },
+    );
+
+    expect(aborted).toHaveBeenCalled();
+    expect(setContentMock).toHaveBeenCalled();
+    expect(execCalls.some((c) => c.cmd === 'ffmpeg')).toBe(true);
+    for (const c of execCalls) {
+      expect(c.shell).toBe(false);
+    }
+    const cbCall = fetchCalls.find((c) => c.url.includes('/api/internal/render-callback'));
+    expect(cbCall).toBeDefined();
+    expect(verifyHmac(cbCall!.bodyText!, cbCall!.headers['X-Render-Signature'], secret)).toBe(true);
+    expect(JSON.parse(cbCall!.bodyText!)).toMatchObject({
+      job_id: 'job-1',
+      render_run_id: 'run-1',
+      status: 'succeeded',
+      video_path: 'c1/job-1/deadbeef000011112222333344445555.mp4',
+    });
+  });
+
+  it('handles subtitle_only re-render and posts HMAC-signed failure callback when render errors', async () => {
+    const secret = 'r'.repeat(32);
+    const subManifest = {
+      jobId: 'job-2',
+      renderRunId: 'run-2',
+      creatorId: 'c1',
+      mode: 'vlog_affiliate' as const,
+      audioMode: 'silent_or_native' as const,
+      renderKind: 'subtitle_only' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Vlog',
+      hookText: 'Hook',
+      voiceoverScript: '',
+      isAigc: false,
+      uploadPath: 'c1/job-2/newhex.mp4',
+      uploadUrl: 'https://storage.test/upload/new.mp4',
+      baseUploadPath: null,
+      baseUploadUrl: null,
+      baseVideoDownloadUrl: 'https://storage.test/download/base.mp4',
+      scenes: [],
+      inputs: [],
+      subtitles: [{ segment_index: 0, start_ms: 0, end_ms: 1000, text: 'Revisi teks' }],
+      expiresInSec: 900,
+    };
+
+    const callbackBodies: Array<{ body: string; sig: string }> = [];
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(subManifest), { status: 200 });
+      }
+      if (url.includes('/download/base.mp4')) {
+        return new Response(new Uint8Array([0x00, 0x00, 0x00, 0x18]), { status: 200 });
+      }
+      if (url.includes('/upload/new.mp4')) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        callbackBodies.push({ body: String(init?.body ?? ''), sig: headers['X-Render-Signature'] });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const ffmpegCalls: string[][] = [];
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell: boolean }) => {
+      expect(opts.shell).toBe(false);
+      if (cmd === 'ffmpeg') {
+        ffmpegCalls.push(args);
+        const outPath = args[args.length - 1];
+        writeFileSync(outPath, Buffer.from('SUB_MP4'));
+      }
+      return { stdout: '{"format":{"duration":"8.5"},"streams":[{"codec_type":"audio"}]}', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: 'job-2',
+        renderRunId: 'run-2',
+        manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=job-2&render_run_id=run-2',
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      { fetchFn: fakeFetch as unknown as typeof fetch, execFileFn: fakeExec },
+    );
+
+    expect(res.status).toBe('succeeded');
+    expect(ffmpegCalls).toHaveLength(1);
+    expect(ffmpegCalls[0]).toContain('-c:a');
+    expect(ffmpegCalls[0]).toContain('copy');
+    expect(verifyHmac(callbackBodies[0].body, callbackBodies[0].sig, secret)).toBe(true);
+
+    // Failure path sends signed status=failed callback
+    callbackBodies.length = 0;
+    await expect(
+      executeRenderJob(
+        {
+          jobId: 'job-2',
+          renderRunId: 'run-2',
+          manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=job-2&render_run_id=run-2',
+          callbackUrl: 'https://app.example.test/api/internal/render-callback',
+          renderCallbackSecret: secret,
+        },
+        {
+          fetchFn: fakeFetch as unknown as typeof fetch,
+          execFileFn: async () => {
+            throw new Error('ffmpeg crashed');
+          },
+        },
+      ),
+    ).rejects.toThrow(/ffmpeg crashed/);
+
+    expect(callbackBodies).toHaveLength(1);
+    expect(verifyHmac(callbackBodies[0].body, callbackBodies[0].sig, secret)).toBe(true);
+    expect(JSON.parse(callbackBodies[0].body)).toMatchObject({
+      job_id: 'job-2',
+      render_run_id: 'run-2',
+      status: 'failed',
+    });
+  });
+
+  it('preserves native audio for user_clip in silent_or_native mode and renders vlog_affiliate with silencedetect + whisper', async () => {
+    const clipArgs = buildProductPromoArgs({
+      imagePaths: [],
+      durationsSec: [],
+      sceneInputs: [
+        { path: '/tmp/clip.mp4', kind: 'video', durationSec: 5, hasAudio: true },
+        { path: '/tmp/photo.jpg', kind: 'image', durationSec: 3 },
+      ],
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/out.mp4',
+    });
+    expect(clipArgs.join(' ')).toContain('[0:a]atrim');
+    expect(clipArgs.join(' ')).toContain('loudnorm');
+
+    const secret = 'r'.repeat(32);
+    const vlogManifest = {
+      jobId: 'job-vlog',
+      renderRunId: 'run-vlog',
+      creatorId: 'c1',
+      mode: 'vlog_affiliate' as const,
+      audioMode: 'silent_or_native' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Vlog Tumbler',
+      hookText: 'Tumbler awet',
+      voiceoverScript: '',
+      isAigc: false,
+      uploadPath: 'c1/job-vlog/finalhex.mp4',
+      uploadUrl: 'https://storage.test/upload/vlog-final.mp4',
+      baseUploadPath: 'c1/job-vlog/base-run-vlog.mp4',
+      baseUploadUrl: 'https://storage.test/upload/vlog-base.mp4',
+      baseVideoDownloadUrl: null,
+      scenes: [],
+      inputs: [
+        {
+          id: 'in-1',
+          input_type: 'vlog_take' as const,
+          mime_type: 'video/mp4',
+          downloadUrl: 'https://storage.test/download/vlog.mp4',
+        },
+      ],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const commandsRun: Array<{ cmd: string; args: string[]; shell: boolean }> = [];
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(vlogManifest), { status: 200 });
+      }
+      if (url.includes('/download/vlog.mp4')) {
+        return new Response(new Uint8Array([0x00, 0x00, 0x00, 0x18]), { status: 200 });
+      }
+      if (url.includes('/upload/')) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell: boolean }) => {
+      commandsRun.push({ cmd, args, shell: opts.shell });
+      if (cmd === 'ffprobe') {
+        return { stdout: '{"format":{"duration":"10.0"},"streams":[{"codec_type":"audio"}]}', stderr: '' };
+      }
+      if (cmd === 'ffmpeg' && args.includes('silencedetect=noise=-32dB:d=0.6')) {
+        return {
+          stdout: '',
+          stderr: '[silencedetect] silence_start: 0.0\n[silencedetect] silence_end: 1.5\n',
+        };
+      }
+      if (cmd === 'python3') {
+        const outJsonPath = args[args.length - 1];
+        writeFileSync(
+          outJsonPath,
+          JSON.stringify([
+            {
+              segment_index: 0,
+              start_ms: 100,
+              end_ms: 1200,
+              text: 'Halo vlog',
+              words_json: [{ word: 'Halo', start_ms: 100, end_ms: 600 }],
+            },
+          ]),
+        );
+        return { stdout: '', stderr: '' };
+      }
+      if (cmd === 'ffmpeg') {
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') {
+          writeFileSync(outPath, Buffer.from('MP4'));
+        }
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: 'job-vlog',
+        renderRunId: 'run-vlog',
+        manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=job-vlog&render_run_id=run-vlog',
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      { fetchFn: fakeFetch as unknown as typeof fetch, execFileFn: fakeExec },
+    );
+
+    expect(res.subtitlesCount).toBe(1);
+    expect(commandsRun.some((c) => c.cmd === 'python3')).toBe(true);
+    for (const c of commandsRun) {
+      expect(c.shell).toBe(false);
+    }
+  });
+});

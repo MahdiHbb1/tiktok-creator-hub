@@ -1,0 +1,66 @@
+name: Render Video Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Content job UUID
+        required: true
+        type: string
+      render_run_id:
+        description: Render run UUID
+        required: true
+        type: string
+      manifest_url:
+        description: Signed manifest API URL
+        required: true
+        type: string
+      callback_url:
+        description: Signed callback API URL
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install FFmpeg and free Python TTS/STT tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install --no-cache-dir edge-tts faster-whisper
+
+      - name: Install Playwright Chromium for HTML motion cards
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+
+      - name: Execute stateless render worker
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          RENDER_RUN_ID: ${{ inputs.render_run_id }}
+          MANIFEST_URL: ${{ inputs.manifest_url }}
+          CALLBACK_URL: ${{ inputs.callback_url }}
+          RENDER_CALLBACK_SECRET: ${{ secrets.RENDER_CALLBACK_SECRET }}
+        run: npx tsx worker/render.ts

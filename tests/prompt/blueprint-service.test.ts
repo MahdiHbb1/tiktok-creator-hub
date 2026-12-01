@@ -1,0 +1,347 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  BANNED_AI_CLICHES,
+  buildBlueprintPromptGuidance,
+  ECOMMERCE_PRODUCT_LOCK_PROMPT,
+  HOOK_FORMULAS,
+  INDONESIAN_HUMANIZER_SYSTEM_PROMPT,
+  SOUND_NOTE_ANTI_HALLUCINATION_RULE,
+  stripBannedAiCliches,
+} from '@/lib/prompt/prompts-catalog';
+import {
+  createJobAndDraftBlueprint,
+  generateDailyBriefForCreator,
+} from '@/lib/prompt/blueprint-service';
+import { CreatorValidationError, NotFoundError } from '@/lib/creator/dna-service';
+
+describe('prompts-catalog', () => {
+  it('bans Indonesian AI clichés, defines hook formulas, enforces Product-Lock, and prevents sound hallucination', () => {
+    expect(BANNED_AI_CLICHES).toContain('Di era digital saat ini');
+    expect(BANNED_AI_CLICHES).toContain('Tahukah kamu');
+    expect(BANNED_AI_CLICHES).toContain('Simak sampai habis');
+
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toContain('Di era digital saat ini');
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toContain('Tahukah kamu');
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toContain('Simak sampai habis');
+    expect(ECOMMERCE_PRODUCT_LOCK_PROMPT).toMatch(/Product-Lock|foto asli|tidak pernah/i);
+    expect(SOUND_NOTE_ANTI_HALLUCINATION_RULE).toMatch(/DILARANG|JANGAN|judul lagu/i);
+    expect(HOOK_FORMULAS.length).toBeGreaterThanOrEqual(4);
+
+    const promoGuidance = buildBlueprintPromptGuidance('product_promo', 'silent_or_native');
+    expect(promoGuidance).toContain('Product-Lock');
+    expect(promoGuidance).toContain('silent_or_native');
+
+    expect(
+      stripBannedAiCliches('Di era digital saat ini, kopi makin mahal. Simak sampai habis!'),
+    ).toBe('Kopi makin mahal.');
+  });
+});
+
+describe('blueprint-service', () => {
+  it('fetches DNA/assets/trends strictly for effectiveCreatorId, sets is_aigc=true for faceless_ai, and runs Humanizer', async () => {
+    const fetchCreator = vi.fn().mockResolvedValue({
+      id: 'c1',
+      dna_markdown: 'Santai',
+      default_mode: 'faceless_ai',
+      default_audio_mode: 'edge_tts',
+    });
+    const listAssets = vi.fn().mockResolvedValue([]);
+    const listTrends = vi.fn().mockResolvedValue([]);
+    const humanize = vi
+      .fn()
+      .mockImplementation(async (t: string) => t.replace('Di era digital saat ini, ', ''));
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Fakta Kopi',
+      hook_text: 'Di era digital saat ini, kopi makin mahal',
+      voiceover_script: 'Di era digital saat ini, begini cara hemat.',
+      talking_points: [],
+      caption_text: 'Setuju gak?',
+      hashtags: ['#kopi'],
+      sound_note: 'Beat santai lo-fi di tab Trending TikTok',
+      product_link_note: '',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 5,
+          narration_text: 'Begini cara hemat.',
+          on_screen_text: 'Hemat Kopi',
+          visual_type: 'html_motion_card',
+          visual_prompt: 'Minimalist coffee card',
+          motion_preset: 'static_card',
+        },
+      ],
+    });
+
+    const job = await createJobAndDraftBlueprint(
+      {
+        actorId: 'admin-1',
+        effectiveCreatorId: 'c1',
+        role: 'admin',
+        isAdminAssist: true,
+        assistSessionId: 'assist-1',
+      },
+      { mode: 'faceless_ai', sourceChannel: 'pwa', inputText: 'fakta kopi' },
+      {
+        fetchCreator,
+        listAssets,
+        listTrends,
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: humanize,
+        } as never,
+      },
+    );
+
+    expect(fetchCreator).toHaveBeenCalledWith('c1');
+    expect(listAssets).toHaveBeenCalledWith('c1');
+    expect(listTrends).toHaveBeenCalledWith('c1');
+    expect(job.creator_id).toBe('c1');
+    expect(job.is_aigc).toBe(true);
+    expect(humanize).toHaveBeenCalled();
+    expect(job.hook_text).toBe('kopi makin mahal');
+    expect(job.voiceover_script).toBe('begini cara hemat.');
+    expect(job.status).toBe('awaiting_script_approval');
+  });
+
+  it('enforces Product-Lock for product_promo, rejects cross-creator selectedAssetIds, and transcribes voice note STT', async () => {
+    const transcribe = vi.fn().mockResolvedValue('Promo rendang 250g harga 45 ribu');
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Promo Rendang',
+      hook_text: 'Baru matang!',
+      voiceover_script: '',
+      talking_points: [],
+      caption_text: 'Cobain rendang rumahan ini.',
+      hashtags: ['#rendang'],
+      sound_note: 'Musik ceria di tab Trending TikTok',
+      product_link_note: 'Keranjang Kuning: Rendang 250g',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: '',
+          on_screen_text: 'Rp45.000',
+          visual_type: 'ai_image', // AI tried to regenerate product photo; Product-Lock must coerce it!
+          visual_prompt: 'Render product',
+          motion_preset: 'zoom_in',
+        },
+      ],
+    });
+
+    const asset1 = {
+      id: '11111111-1111-4111-8111-111111111111',
+      creator_id: 'c1',
+      asset_type: 'product_photo' as const,
+      label: 'Rendang 250g',
+      metadata: { price: '45000', keranjang_note: 'Rendang 250g' },
+    };
+
+    const job = await createJobAndDraftBlueprint(
+      { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+      {
+        mode: 'product_promo',
+        audioMode: 'silent_or_native',
+        sourceChannel: 'telegram',
+        inputText: '',
+        selectedAssetIds: [asset1.id],
+        voiceNote: {
+          bytes: new Uint8Array([0x4f, 0x67, 0x67, 0x53]),
+          mimeType: 'audio/ogg',
+        },
+      },
+      {
+        fetchCreator: async () => ({
+          id: 'c1',
+          dna_markdown: 'Hangat',
+          default_mode: 'product_promo',
+          default_audio_mode: 'silent_or_native',
+        }),
+        listAssets: async () => [asset1],
+        listTrends: async () => [{ creator_id: 'c1', note_text: 'Sound masak viral' }],
+        saveJob: async (j) => j,
+        llm: {
+          transcribeVoiceNote: transcribe,
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(job.is_aigc).toBe(false);
+    expect(job.scenes[0].visual_type).toBe('locked_product_photo');
+    expect(job.scenes[0].asset_id).toBe(asset1.id);
+
+    await expect(
+      createJobAndDraftBlueprint(
+        { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+        {
+          mode: 'product_promo',
+          inputText: 'Test',
+          selectedAssetIds: ['22222222-2222-4222-8222-222222222222'],
+        },
+        {
+          fetchCreator: async () => ({
+            id: 'c1',
+            dna_markdown: '',
+            default_mode: 'product_promo',
+            default_audio_mode: 'silent_or_native',
+          }),
+          listAssets: async () => [asset1],
+          listTrends: async () => [],
+          saveJob: async (j) => j,
+          llm: {
+            generateBlueprint: genBlueprint,
+            humanizeIndonesianCopy: async (t: string) => t,
+          } as never,
+        },
+      ),
+    ).rejects.toThrow(NotFoundError);
+  });
+
+  it('handles blocked TikTok reference URL gracefully when manual notes exist, and fails cleanly when no fallback input is given', async () => {
+    const extractReference = vi.fn().mockResolvedValue({
+      status: 'blocked_fallback_required',
+      reason: 'HTTP 403',
+    });
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Ref Manual',
+      hook_text: 'Hook segar',
+      voiceover_script: 'Isi script',
+      talking_points: ['Poin 1'],
+      caption_text: 'Caption oke',
+      hashtags: ['#tips'],
+      sound_note: 'Tempo cepat',
+      product_link_note: '',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 5,
+          narration_text: 'Isi script',
+          on_screen_text: 'Tips',
+          visual_type: 'user_clip',
+          visual_prompt: 'Vlog',
+          motion_preset: 'static_card',
+        },
+      ],
+    });
+
+    const job = await createJobAndDraftBlueprint(
+      { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+      {
+        mode: 'vlog_affiliate',
+        inputText: '',
+        inputReferenceUrl: 'https://www.tiktok.com/@u/video/1',
+        referenceManualNotes: 'Caption tempelan manual: cara pilih tumbler anti bocor',
+      },
+      {
+        fetchCreator: async () => ({
+          id: 'c1',
+          dna_markdown: 'Energik',
+          default_mode: 'vlog_affiliate',
+          default_audio_mode: 'silent_or_native',
+        }),
+        listAssets: async () => [],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        extractReference,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+
+    expect(job.mode).toBe('vlog_affiliate');
+    expect(genBlueprint.mock.calls[0][0].referenceData?.rawNotes).toContain('tumbler anti bocor');
+
+    await expect(
+      createJobAndDraftBlueprint(
+        { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+        {
+          mode: 'vlog_affiliate',
+          inputText: '',
+          inputReferenceUrl: 'https://www.tiktok.com/@u/video/1',
+        },
+        {
+          fetchCreator: async () => ({
+            id: 'c1',
+            dna_markdown: '',
+            default_mode: 'vlog_affiliate',
+            default_audio_mode: 'silent_or_native',
+          }),
+          listAssets: async () => [],
+          listTrends: async () => [],
+          saveJob: async (j) => j,
+          extractReference,
+          llm: {
+            generateBlueprint: genBlueprint,
+            humanizeIndonesianCopy: async (t: string) => t,
+          } as never,
+        },
+      ),
+    ).rejects.toThrow(CreatorValidationError);
+  });
+
+  it('generates and persists a stateless single-creator Daily Brief of 3 humanized ideas', async () => {
+    const saveBrief = vi.fn().mockResolvedValue(undefined);
+    const generateDailyBrief = vi.fn().mockResolvedValue({
+      ideas: [
+        {
+          title: 'Ide 1',
+          hook: 'Di era digital saat ini, ini wajib dicoba!',
+          angle: 'Demo cepat 15 detik',
+          suggested_mode: 'product_promo',
+          sound_note: 'Beat ceria di tab Trending TikTok',
+        },
+        {
+          title: 'Ide 2',
+          hook: 'Unboxing paket hemat',
+          angle: 'Review jujur pemakaian harian',
+          suggested_mode: 'vlog_affiliate',
+          sound_note: 'Suara asli jernih',
+        },
+        {
+          title: 'Ide 3',
+          hook: '3 fakta unik kopi tubruk',
+          angle: 'Motion card edukasi',
+          suggested_mode: 'faceless_ai',
+          sound_note: 'Lo-fi santai',
+        },
+      ],
+    });
+    const humanize = vi
+      .fn()
+      .mockImplementation(async (t: string) => t.replace('Di era digital saat ini, ', ''));
+
+    const brief = await generateDailyBriefForCreator('c1', '2026-12-01', {
+      fetchCreator: async () => ({
+        id: 'c1',
+        dna_markdown: 'Santai & hangat',
+        default_mode: 'product_promo',
+        default_audio_mode: 'silent_or_native',
+      }),
+      listAssets: async () => [{ id: 'a1', creator_id: 'c1', asset_type: 'product_photo', label: 'Kopi Robusta' }],
+      listTrends: async () => [
+        { creator_id: null, note_text: 'Tren kopi susu gula aren' },
+        { creator_id: 'c2', note_text: 'Bocoran akun lain - harus disaring!' },
+      ],
+      saveBrief,
+      llm: {
+        generateDailyBrief,
+        humanizeIndonesianCopy: humanize,
+      } as never,
+    });
+
+    expect(brief.ideas).toHaveLength(3);
+    expect(brief.ideas[0].hook).toBe('ini wajib dicoba!');
+    expect(generateDailyBrief.mock.calls[0][0].trendNotes).toEqual([
+      'Tren kopi susu gula aren',
+    ]);
+    expect(saveBrief).toHaveBeenCalledWith({
+      creator_id: 'c1',
+      brief_date: '2026-12-01',
+      ideas_json: brief.ideas,
+    });
+  });
+});

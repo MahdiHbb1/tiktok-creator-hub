@@ -1,0 +1,333 @@
+import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { getEnv } from '@/lib/env';
+import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
+import { resolveAuthContext } from '@/lib/auth/session';
+import { AudioModeSchema } from '@/lib/adapters/llm/types';
+import {
+  CreatorValidationError,
+  jsonOk,
+  recordAssistAudit,
+} from '@/lib/creator/dna-service';
+import {
+  assertValidJobTransition,
+  extractJobIdParam,
+  fetchOwnedJobOrThrow,
+  handleJobApiError,
+  InvalidJobTransitionError,
+  JOB_SAFE_SELECT_COLUMNS,
+  JOB_SCENE_SELECT_COLUMNS,
+  verifyOwnedAssetIds,
+  type JobInputRow,
+  type JobSceneRow,
+  type JobStatus,
+} from '@/lib/jobs/state-machine';
+
+const ApproveScriptBodySchema = z
+  .object({
+    audio_mode: AudioModeSchema.optional(),
+    audioMode: AudioModeSchema.optional(),
+    vlogAction: z.enum(['script_only', 'upload_vlog']).optional(),
+    vlog_action: z.enum(['script_only', 'upload_vlog']).optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    hook_text: z.string().trim().min(1).max(500).optional(),
+    voiceover_script: z.string().trim().max(5000).optional(),
+    talking_points: z.array(z.string().trim().min(1).max(500)).max(20).optional(),
+    talking_points_json: z
+      .array(z.string().trim().min(1).max(500))
+      .max(20)
+      .optional(),
+    caption_text: z.string().trim().min(1).max(2200).optional(),
+    hashtags: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+    sound_note: z.string().trim().max(500).optional(),
+    product_link_note: z.string().trim().max(500).optional(),
+    selected_asset_ids: z.array(z.string().uuid()).max(10).optional(),
+    selectedAssetIds: z.array(z.string().uuid()).max(10).optional(),
+  })
+  .transform((val) => ({
+    audioMode: val.audio_mode ?? val.audioMode,
+    vlogAction: val.vlogAction ?? val.vlog_action,
+    title: val.title,
+    hook_text: val.hook_text,
+    voiceover_script: val.voiceover_script,
+    talking_points_json: val.talking_points_json ?? val.talking_points,
+    caption_text: val.caption_text,
+    hashtags: val.hashtags,
+    sound_note: val.sound_note,
+    product_link_note: val.product_link_note,
+    selectedAssetIds: val.selected_asset_ids ?? val.selectedAssetIds,
+  }));
+
+async function parseOptionalApproveBody(req: Request) {
+  let rawText = '';
+  try {
+    rawText = await req.text();
+  } catch {
+    throw new CreatorValidationError('Gagal membaca isi permintaan.');
+  }
+
+  let rawJson: unknown = {};
+  if (rawText.trim()) {
+    try {
+      rawJson = JSON.parse(rawText);
+    } catch {
+      throw new CreatorValidationError('Format JSON permintaan tidak valid.');
+    }
+  }
+
+  const parsed = ApproveScriptBodySchema.safeParse(rawJson);
+  if (!parsed.success) {
+    throw new CreatorValidationError('Data persetujuan script tidak valid.');
+  }
+  return parsed.data;
+}
+
+async function bindProductPromoScenes(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  jobId: string,
+  creatorId: string,
+  candidateAssetIds: string[],
+): Promise<JobSceneRow[]> {
+  let productPhotoIds: string[] = [];
+
+  if (candidateAssetIds.length > 0) {
+    const verified = await verifyOwnedAssetIds(admin, creatorId, candidateAssetIds);
+    productPhotoIds = verified
+      .filter((a) => a.asset_type === 'product_photo')
+      .map((a) => a.id);
+  }
+
+  if (productPhotoIds.length === 0) {
+    const { data: fallbackPhotos, error: photoErr } = await admin
+      .from('creator_assets')
+      .select('id, asset_type')
+      .eq('creator_id', creatorId)
+      .eq('asset_type', 'product_photo')
+      .order('created_at', { ascending: false });
+    if (photoErr) {
+      throw photoErr;
+    }
+    productPhotoIds = ((fallbackPhotos ?? []) as Array<{ id: string }>).map(
+      (a) => a.id,
+    );
+  }
+
+  const [clipsRes, scenesRes] = await Promise.all([
+    admin
+      .from('job_inputs')
+      .select('id, input_type')
+      .eq('job_id', jobId)
+      .eq('creator_id', creatorId)
+      .eq('input_type', 'product_clip')
+      .is('deleted_at', null),
+    admin
+      .from('job_scenes')
+      .select(JOB_SCENE_SELECT_COLUMNS)
+      .eq('job_id', jobId)
+      .eq('creator_id', creatorId)
+      .order('scene_index', { ascending: true }),
+  ]);
+
+  if (clipsRes.error) throw clipsRes.error;
+  if (scenesRes.error) throw scenesRes.error;
+
+  const productClipIds = ((clipsRes.data ?? []) as Pick<JobInputRow, 'id'>[]).map(
+    (c) => c.id,
+  );
+  const ownedPhotoSet = new Set(productPhotoIds);
+  const ownedClipSet = new Set(productClipIds);
+  const scenes = (scenesRes.data ?? []) as JobSceneRow[];
+
+  const updatedScenes: JobSceneRow[] = [];
+  for (let idx = 0; idx < scenes.length; idx++) {
+    const scene = scenes[idx];
+    let nextVisualType = scene.visual_type;
+    let nextAssetId = scene.asset_id;
+    let nextInputId = scene.job_input_id;
+
+    if (
+      (scene.visual_type === 'user_clip' || productPhotoIds.length === 0) &&
+      productClipIds.length > 0
+    ) {
+      nextVisualType = 'user_clip';
+      nextInputId =
+        nextInputId && ownedClipSet.has(nextInputId)
+          ? nextInputId
+          : productClipIds[idx % productClipIds.length];
+      nextAssetId = null;
+    } else if (nextVisualType !== 'html_motion_card') {
+      // Enforce Product-Lock: product_promo must lock real product photos, never ai_image.
+      nextVisualType = 'locked_product_photo';
+      if (productPhotoIds.length > 0) {
+        nextAssetId =
+          nextAssetId && ownedPhotoSet.has(nextAssetId)
+            ? nextAssetId
+            : productPhotoIds[idx % productPhotoIds.length];
+      }
+    }
+
+    if (
+      nextVisualType !== scene.visual_type ||
+      nextAssetId !== scene.asset_id ||
+      nextInputId !== scene.job_input_id
+    ) {
+      const { error: sceneUpdateErr } = await admin
+        .from('job_scenes')
+        .update({
+          visual_type: nextVisualType,
+          asset_id: nextAssetId,
+          job_input_id: nextInputId,
+        })
+        .eq('id', scene.id)
+        .eq('job_id', jobId)
+        .eq('creator_id', creatorId);
+
+      if (sceneUpdateErr) {
+        throw sceneUpdateErr;
+      }
+    }
+
+    updatedScenes.push({
+      ...scene,
+      visual_type: nextVisualType,
+      asset_id: nextAssetId,
+      job_input_id: nextInputId,
+    });
+  }
+
+  return updatedScenes;
+}
+
+export async function POST(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+): Promise<NextResponse> {
+  try {
+    const ctx = await resolveAuthContext(req);
+    const id = await extractJobIdParam(context);
+
+    const env = getEnv();
+    const admin = createSupabaseAdminClient(env);
+    const job = await fetchOwnedJobOrThrow(admin, id, ctx.effectiveCreatorId);
+
+    if (job.status !== 'awaiting_script_approval') {
+      throw new InvalidJobTransitionError(
+        `Gate 1 tidak dapat dijalankan karena status job saat ini adalah "${job.status}".`,
+      );
+    }
+
+    const body = await parseOptionalApproveBody(req);
+
+    if (body.selectedAssetIds !== undefined && body.selectedAssetIds.length > 0) {
+      await verifyOwnedAssetIds(
+        admin,
+        ctx.effectiveCreatorId,
+        body.selectedAssetIds,
+      );
+    }
+
+    const updatePatch: Record<string, unknown> = {};
+    if (body.title !== undefined) updatePatch.title = body.title;
+    if (body.hook_text !== undefined) updatePatch.hook_text = body.hook_text;
+    if (body.voiceover_script !== undefined) {
+      updatePatch.voiceover_script = body.voiceover_script;
+    }
+    if (body.talking_points_json !== undefined) {
+      updatePatch.talking_points_json = body.talking_points_json;
+    }
+    if (body.caption_text !== undefined) {
+      updatePatch.caption_text = body.caption_text;
+    }
+    if (body.hashtags !== undefined) updatePatch.hashtags = body.hashtags;
+    if (body.sound_note !== undefined) updatePatch.sound_note = body.sound_note;
+    if (body.product_link_note !== undefined) {
+      updatePatch.product_link_note = body.product_link_note;
+    }
+    if (body.audioMode !== undefined) {
+      updatePatch.audio_mode = body.audioMode;
+    }
+    if (body.selectedAssetIds !== undefined) {
+      updatePatch.selected_asset_ids = Array.from(new Set(body.selectedAssetIds));
+    }
+
+    let nextStatus: JobStatus;
+    let scenes: JobSceneRow[] = [];
+
+    if (job.mode === 'vlog_affiliate') {
+      if (!body.vlogAction) {
+        throw new CreatorValidationError(
+          'Mode vlog_affiliate wajib memilih vlogAction: "script_only" atau "upload_vlog".',
+        );
+      }
+      nextStatus =
+        body.vlogAction === 'script_only' ? 'script_ready' : 'awaiting_footage';
+      assertValidJobTransition(job.status, nextStatus, 'vlog_affiliate');
+    } else if (job.mode === 'product_promo') {
+      assertValidJobTransition(job.status, 'generating_visuals', 'product_promo');
+      const assetPoolIds =
+        body.selectedAssetIds ?? job.selected_asset_ids ?? [];
+      scenes = await bindProductPromoScenes(
+        admin,
+        id,
+        ctx.effectiveCreatorId,
+        assetPoolIds,
+      );
+      assertValidJobTransition(
+        'generating_visuals',
+        'awaiting_visual_approval',
+        'product_promo',
+      );
+      nextStatus = 'awaiting_visual_approval';
+    } else {
+      assertValidJobTransition(job.status, 'generating_visuals', 'faceless_ai');
+      nextStatus = 'generating_visuals';
+    }
+
+    updatePatch.status = nextStatus;
+
+    const { data: updatedJob, error: updateError } = await admin
+      .from('content_jobs')
+      .update(updatePatch)
+      .eq('id', id)
+      .eq('creator_id', ctx.effectiveCreatorId)
+      .eq('status', 'awaiting_script_approval')
+      .select(JOB_SAFE_SELECT_COLUMNS)
+      .maybeSingle();
+
+    if (updateError) {
+      throw updateError;
+    }
+    if (!updatedJob) {
+      throw new InvalidJobTransitionError(
+        'Status job sudah berubah sebelum persetujuan disimpan.',
+      );
+    }
+
+    if (job.mode !== 'product_promo') {
+      const { data: existingScenes, error: scenesErr } = await admin
+        .from('job_scenes')
+        .select(JOB_SCENE_SELECT_COLUMNS)
+        .eq('job_id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .order('scene_index', { ascending: true });
+      if (scenesErr) throw scenesErr;
+      scenes = (existingScenes ?? []) as JobSceneRow[];
+    }
+
+    await recordAssistAudit(admin, ctx, {
+      action: 'content_job.approve_script',
+      resourceType: 'content_job',
+      resourceId: id,
+      metadata: {
+        mode: job.mode,
+        next_status: nextStatus,
+        audio_mode: updatePatch.audio_mode ?? job.audio_mode,
+        vlog_action: body.vlogAction ?? null,
+      },
+    });
+
+    return jsonOk({ job: updatedJob, scenes });
+  } catch (err) {
+    return handleJobApiError(err);
+  }
+}

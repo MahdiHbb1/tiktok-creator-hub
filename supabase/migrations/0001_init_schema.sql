@@ -539,3 +539,91 @@ REVOKE ALL ON FUNCTION public.release_invite_code(text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.release_invite_code(text)
   TO service_role;
+
+-- Atomic Telegram active draft accumulator (service_role only)
+CREATE OR REPLACE FUNCTION public.append_telegram_draft(
+  p_creator_id uuid,
+  p_text_note text DEFAULT NULL,
+  p_reference_url text DEFAULT NULL,
+  p_voice_file_id text DEFAULT NULL,
+  p_media_item jsonb DEFAULT NULL
+)
+RETURNS TABLE (
+  id uuid,
+  creator_id uuid,
+  status_message_id bigint,
+  text_notes text[],
+  reference_urls text[],
+  voice_file_ids text[],
+  media_items jsonb,
+  status text
+)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF p_creator_id IS NULL THEN
+    RAISE EXCEPTION 'p_creator_id must not be null';
+  END IF;
+
+  RETURN QUERY
+  INSERT INTO public.telegram_drafts AS td (
+    creator_id,
+    text_notes,
+    reference_urls,
+    voice_file_ids,
+    media_items,
+    status
+  )
+  VALUES (
+    p_creator_id,
+    CASE WHEN p_text_note IS NOT NULL AND p_text_note <> '' THEN ARRAY[p_text_note] ELSE '{}'::text[] END,
+    CASE WHEN p_reference_url IS NOT NULL AND p_reference_url <> '' THEN ARRAY[p_reference_url] ELSE '{}'::text[] END,
+    CASE WHEN p_voice_file_id IS NOT NULL AND p_voice_file_id <> '' THEN ARRAY[p_voice_file_id] ELSE '{}'::text[] END,
+    CASE WHEN p_media_item IS NOT NULL THEN jsonb_build_array(p_media_item) ELSE '[]'::jsonb END,
+    'collecting'
+  )
+  ON CONFLICT (creator_id) WHERE status = 'collecting' DO UPDATE
+  SET
+    text_notes = CASE
+      WHEN p_text_note IS NOT NULL AND p_text_note <> ''
+        THEN td.text_notes || ARRAY[p_text_note]
+      ELSE td.text_notes
+    END,
+    reference_urls = CASE
+      WHEN p_reference_url IS NOT NULL AND p_reference_url <> '' AND NOT (p_reference_url = ANY(td.reference_urls))
+        THEN td.reference_urls || ARRAY[p_reference_url]
+      ELSE td.reference_urls
+    END,
+    voice_file_ids = CASE
+      WHEN p_voice_file_id IS NOT NULL AND p_voice_file_id <> '' AND NOT (p_voice_file_id = ANY(td.voice_file_ids))
+        THEN td.voice_file_ids || ARRAY[p_voice_file_id]
+      ELSE td.voice_file_ids
+    END,
+    media_items = CASE
+      WHEN p_media_item IS NOT NULL AND NOT EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(td.media_items) AS elem
+        WHERE elem->>'fileId' = p_media_item->>'fileId'
+      )
+        THEN td.media_items || jsonb_build_array(p_media_item)
+      ELSE td.media_items
+    END,
+    updated_at = now()
+  RETURNING
+    td.id,
+    td.creator_id,
+    td.status_message_id,
+    td.text_notes,
+    td.reference_urls,
+    td.voice_file_ids,
+    td.media_items,
+    td.status;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.append_telegram_draft(uuid, text, text, text, jsonb)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.append_telegram_draft(uuid, text, text, text, jsonb)
+  TO service_role;

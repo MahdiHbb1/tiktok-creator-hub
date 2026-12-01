@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
-import { createTelegramChatAdapter } from '@/lib/adapters/chat/telegram';
+import {
+  createSupabaseTelegramDeps,
+  createTelegramBotApi,
+  createTelegramChatAdapter,
+} from '@/lib/adapters/chat/telegram';
 import { POST as telegramWebhookPost } from '@/app/api/webhooks/telegram/route';
 import { POST as renderCallbackPost } from '@/app/api/internal/render-callback/route';
+import { CreatorValidationError } from '@/lib/creator/dna-service';
 import { signHmac } from '@/lib/security/crypto';
 
 const TEST_ENV = {
@@ -456,5 +461,367 @@ describe('telegram pairing & security', () => {
     );
     expect(readyMsg).toBeDefined();
     expect(readyMsg?.body.parse_mode).toBe('HTML');
+  });
+
+  it('parses Telegram HTTP 400 JSON description so message is not modified does not duplicate draft card', async () => {
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/editMessageText')) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error_code: 400,
+            description:
+              'Bad Request: message is not modified: specified new message content and reply markup are exactly the same',
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ ok: true, result: { message_id: 999 } }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+
+    const botApi = createTelegramBotApi('bot-token', fakeFetch as typeof fetch);
+    const adapter = createTelegramChatAdapter({
+      botApi,
+      findCreatorByTelegramId: async () => null,
+    });
+
+    const msgId = await adapter.upsertDraftCard({
+      creatorId: CREATOR_1,
+      chatId: 55,
+      draft: {
+        status_message_id: 400,
+        text_notes: ['halo'],
+        reference_urls: [],
+        voice_file_ids: [],
+        media_items: [],
+      },
+    });
+
+    expect(msgId).toBe(400);
+    expect(fakeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates UUID on pub:done, sanitizes unexpected callback errors, and sends Daily Brief & Schedule Reminder', async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 71 });
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const markPublished = vi.fn();
+
+    const adapter = createTelegramChatAdapter({
+      botApi: {
+        sendMessage,
+        editMessageText: vi.fn(),
+        answerCallbackQuery,
+      },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Rina',
+        default_mode: 'product_promo',
+      }),
+      markPublished,
+      getActiveDraft: async () => ({
+        id: 'd1',
+        status_message_id: 70,
+        text_notes: ['ide'],
+        reference_urls: [],
+        voice_file_ids: [],
+        media_items: [],
+      }),
+      createJobFromDraft: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('SQLSTATE 42P01 relation "secret_table" failed'))
+        .mockRejectedValueOnce(new CreatorValidationError('Catatan ide wajib diisi.')),
+      issueJobMagicUrl: async () => 'https://app.example.test/api/auth/magic?token=x',
+    } as never);
+
+    // Invalid UUID on pub:done
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-bad-uuid',
+        from: { id: 55 },
+        message: { chat: { id: 55 }, message_id: 70 },
+        data: 'pub:done:not-a-uuid',
+      },
+    });
+    expect(markPublished).not.toHaveBeenCalled();
+    expect(answerCallbackQuery).toHaveBeenLastCalledWith(
+      'cb-bad-uuid',
+      expect.objectContaining({
+        text: expect.stringMatching(/tidak valid/i),
+        show_alert: true,
+      }),
+    );
+
+    // Raw DB error must be sanitized
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-db-err',
+        from: { id: 55 },
+        message: { chat: { id: 55 }, message_id: 70 },
+        data: 'draft:create_script',
+      },
+    });
+    const sanitizedCall = answerCallbackQuery.mock.calls.at(-1);
+    expect(sanitizedCall?.[1]?.text).not.toContain('SQLSTATE');
+    expect(sanitizedCall?.[1]?.text).toMatch(/kesalahan pada server/i);
+
+    // Domain validation error is surfaced cleanly
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-domain-err',
+        from: { id: 55 },
+        message: { chat: { id: 55 }, message_id: 70 },
+        data: 'draft:create_script',
+      },
+    });
+    expect(answerCallbackQuery).toHaveBeenLastCalledWith(
+      'cb-domain-err',
+      expect.objectContaining({
+        text: 'Catatan ide wajib diisi.',
+        show_alert: true,
+      }),
+    );
+
+    // sendDailyBrief & sendScheduleReminder
+    await adapter.sendDailyBrief({
+      creatorId: CREATOR_1,
+      telegramUserId: 55,
+      creatorName: 'Rina <Top>',
+      briefId: BRIEF_1,
+      briefDate: '2026-12-01',
+      brief: {
+        ideas: [
+          { title: 'Ide Satu', hook: 'Hook 1', angle: 'Angle 1', suggested_mode: 'product_promo', sound_note: '' },
+          { title: 'Ide Dua', hook: 'Hook 2', angle: 'Angle 2', suggested_mode: 'vlog_affiliate', sound_note: '' },
+          { title: 'Ide Tiga', hook: 'Hook 3', angle: 'Angle 3', suggested_mode: 'faceless_ai', sound_note: '' },
+        ],
+      },
+    });
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      55,
+      expect.stringContaining('Rina &lt;Top&gt;'),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: expect.stringContaining('Ide 1'), callback_data: `brief:${BRIEF_1}:0` }],
+            [{ text: expect.stringContaining('Ide 2'), callback_data: `brief:${BRIEF_1}:1` }],
+            [{ text: expect.stringContaining('Ide 3'), callback_data: `brief:${BRIEF_1}:2` }],
+          ],
+        },
+      }),
+    );
+
+    await adapter.sendScheduleReminder({
+      scheduleId: SCHED_1,
+      jobId: JOB_1,
+      creatorId: CREATOR_1,
+      telegramUserId: 55,
+      title: 'Kopi <Susuku>',
+      cleanCaption: 'Enak banget\n\n#kopi',
+      soundNote: 'Beat santai',
+      productLinkNote: 'Keranjang 1',
+      isAigc: false,
+      publishMode: 'notify_me',
+      provider: 'manual_share',
+      scheduledAt: '2026-12-01T12:00:00Z',
+      finalVideoUrl: 'https://cdn.test/v.mp4',
+      kind: 'due_reminder',
+    });
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      55,
+      expect.stringContaining('Kopi &lt;Susuku&gt;'),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [[{ text: '✅ Sudah Tayang', callback_data: `pub:done:${SCHED_1}` }]],
+        },
+      }),
+    );
+  });
+
+  it('prevents duplicate jobs when createJobFromBrief is double-tapped', async () => {
+    let briefRow: {
+      id: string;
+      creator_id: string;
+      selected_index: number | null;
+      created_job_id: string | null;
+      ideas_json: Array<{
+        title: string;
+        hook: string;
+        angle: string;
+        suggested_mode: 'product_promo';
+        sound_note: string;
+      }>;
+    } = {
+      id: BRIEF_1,
+      creator_id: CREATOR_1,
+      selected_index: null,
+      created_job_id: null,
+      ideas_json: [
+        {
+          title: 'Ide Kopi',
+          hook: 'Coba ini!',
+          angle: 'Review',
+          suggested_mode: 'product_promo',
+          sound_note: 'Beat',
+        },
+      ],
+    };
+
+    const savedJobs = new Map<string, Record<string, unknown>>();
+    let geminiCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        geminiCalls += 1;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+    void geminiCalls;
+
+    const fakeAdmin = {
+      from(table: string) {
+        if (table === 'daily_briefs') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                async maybeSingle() {
+                  return { data: { ...briefRow }, error: null };
+                },
+              };
+            },
+            update(patch: Record<string, unknown>) {
+              const filters: Record<string, unknown> = {};
+              const chain = {
+                eq(col: string, val: unknown) {
+                  filters[col] = val;
+                  return chain;
+                },
+                is(col: string, val: unknown) {
+                  filters[`is:${col}`] = val;
+                  return chain;
+                },
+                select() {
+                  return {
+                    async maybeSingle() {
+                      if (
+                        filters['is:created_job_id'] === null &&
+                        briefRow.created_job_id !== null
+                      ) {
+                        return { data: null, error: null };
+                      }
+                      if (
+                        filters['is:selected_index'] === null &&
+                        briefRow.selected_index !== null
+                      ) {
+                        return { data: null, error: null };
+                      }
+                      briefRow = { ...briefRow, ...patch };
+                      return { data: { id: briefRow.id }, error: null };
+                    },
+                  };
+                },
+                then(resolve: (v: { error: null }) => void) {
+                  briefRow = { ...briefRow, ...patch };
+                  resolve({ error: null });
+                },
+              };
+              return chain;
+            },
+          };
+        }
+        if (table === 'content_jobs') {
+          return {
+            select() {
+              let targetId = '';
+              return {
+                eq(col: string, val: unknown) {
+                  if (col === 'id') targetId = String(val);
+                  return this;
+                },
+                async maybeSingle() {
+                  return { data: savedJobs.get(targetId) ?? null, error: null };
+                },
+              };
+            },
+            insert(row: Record<string, unknown>) {
+              savedJobs.set(String(row.id), row);
+              return {
+                select() {
+                  return {
+                    async single() {
+                      return { data: row, error: null };
+                    },
+                  };
+                },
+              };
+            },
+          };
+        }
+        if (table === 'creators') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                async maybeSingle() {
+                  return {
+                    data: {
+                      id: CREATOR_1,
+                      dna_markdown: 'Santai',
+                      default_mode: 'product_promo',
+                      default_audio_mode: 'edge_tts',
+                    },
+                    error: null,
+                  };
+                },
+              };
+            },
+          };
+        }
+        return {
+          select() {
+            return {
+              eq() { return this; },
+              gt() { return this; },
+              or() { return this; },
+              order() { return Promise.resolve({ data: [], error: null }); },
+            };
+          },
+          insert(rows: unknown[]) {
+            return {
+              select() {
+                return Promise.resolve({ data: rows, error: null });
+              },
+            };
+          },
+        };
+      },
+    };
+
+    // Simulate already-created job on daily_briefs (double tap after first job created)
+    savedJobs.set(JOB_1, {
+      id: JOB_1,
+      creator_id: CREATOR_1,
+      title: 'Ide Kopi',
+      mode: 'product_promo',
+      hook_text: 'Coba ini!',
+    });
+    briefRow.selected_index = 0;
+    briefRow.created_job_id = JOB_1;
+
+    const deps = createSupabaseTelegramDeps(fakeAdmin as never, {
+      ...TEST_ENV,
+      ENABLE_PAID_PROVIDERS: false,
+    });
+    const job = await deps.createJobFromBrief!(
+      { id: CREATOR_1, display_name: 'Rina', default_mode: 'product_promo' },
+      { briefId: BRIEF_1, ideaIndex: 0, idea: briefRow.ideas_json[0] },
+    );
+
+    expect(job.id).toBe(JOB_1);
+    expect(savedJobs.size).toBe(1);
   });
 });

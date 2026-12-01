@@ -1,6 +1,29 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createTelegramChatAdapter } from '@/lib/adapters/chat/telegram';
+import {
+  createSupabaseTelegramDeps,
+  createTelegramChatAdapter,
+} from '@/lib/adapters/chat/telegram';
 import type { ActiveDraftPatch } from '@/lib/adapters/chat/types';
+
+const TEST_ENV = {
+  NEXT_PUBLIC_SUPABASE_URL: 'https://demo.supabase.co',
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+  SUPABASE_SERVICE_ROLE_KEY: 'service-role-secret',
+  GEMINI_API_KEY: 'gem-key',
+  APP_SIGNING_SECRET: 'a'.repeat(32),
+  TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+  RENDER_CALLBACK_SECRET: 'r'.repeat(32),
+  TELEGRAM_BOT_TOKEN: 'bot-token-123',
+  TELEGRAM_WEBHOOK_SECRET: 'wh-secret-token-xyz',
+  CRON_SECRET: 'cron-secret',
+  NEXT_PUBLIC_APP_URL: 'https://app.example.test',
+  ENABLE_PAID_PROVIDERS: false,
+  GITHUB_TOKEN: 'ghp_test',
+  GITHUB_REPO: 'owner/repo',
+};
+
+const CREATOR_1 = '11111111-1111-4111-8111-111111111111';
+const JOB_VLOG = '55555555-5555-4555-8555-555555555552';
 
 describe('telegram active draft collector & vlog disambiguation', () => {
   it('accumulates 3 album photos + voice note into one draft card and shows [Pasang ke Vlog] when awaiting_footage exists', async () => {
@@ -85,10 +108,11 @@ describe('telegram active draft collector & vlog disambiguation', () => {
     const sendMessage = vi.fn().mockResolvedValue({ message_id: 601 });
     const editMessageText = vi.fn().mockResolvedValue(undefined);
     const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
-    const downloadFile = vi.fn().mockResolvedValue({
-      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
-      mimeType: 'image/jpeg',
-    });
+    const downloadFile = vi.fn(async (fileId: string) =>
+      fileId === 'vid-ok'
+        ? { bytes: new Uint8Array([0x00, 0x00, 0x00, 0x18]), mimeType: 'video/mp4' }
+        : { bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: 'image/jpeg' },
+    );
 
     let activeDraft: {
       id: string;
@@ -292,6 +316,436 @@ describe('telegram active draft collector & vlog disambiguation', () => {
       10,
       604,
       expect.stringMatching(/dibatalkan/i),
+    );
+  });
+
+  it('atomically accumulates concurrent Promise.all album items via append_telegram_draft RPC without lost updates or duplicate cards', async () => {
+    let draftRow: {
+      id: string;
+      creator_id: string;
+      status_message_id: number | null;
+      text_notes: string[];
+      reference_urls: string[];
+      voice_file_ids: string[];
+      media_items: Array<{ type: 'photo' | 'video'; fileId: string }>;
+      status: 'collecting' | 'submitted' | 'discarded';
+    } | null = null;
+
+    const rpcCalls: string[] = [];
+    const fakeAdmin = {
+      async rpc(fn: string, params: Record<string, unknown>) {
+        rpcCalls.push(fn);
+        if (fn !== 'append_telegram_draft') {
+          return { data: null, error: new Error(`Unexpected RPC ${fn}`) };
+        }
+        // Yield microtask to interleave concurrent calls!
+        await Promise.resolve();
+        if (!draftRow || draftRow.status !== 'collecting') {
+          draftRow = {
+            id: 'draft-concurrent-1',
+            creator_id: String(params.p_creator_id),
+            status_message_id: null,
+            text_notes: [],
+            reference_urls: [],
+            voice_file_ids: [],
+            media_items: [],
+            status: 'collecting',
+          };
+        }
+        if (params.p_text_note) {
+          draftRow.text_notes.push(String(params.p_text_note));
+        }
+        if (params.p_media_item) {
+          const item = params.p_media_item as { type: 'photo' | 'video'; fileId: string };
+          if (!draftRow.media_items.some((m) => m.fileId === item.fileId)) {
+            draftRow.media_items.push(item);
+          }
+        }
+        return {
+          data: [
+            {
+              ...draftRow,
+              text_notes: [...draftRow.text_notes],
+              media_items: [...draftRow.media_items],
+            },
+          ],
+          error: null,
+        };
+      },
+      from(table: string) {
+        if (table === 'telegram_drafts') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                async maybeSingle() {
+                  return { data: draftRow ? { ...draftRow } : null, error: null };
+                },
+              };
+            },
+            update(patch: Record<string, unknown>) {
+              let requireNullStatusMsg = false;
+              const chain = {
+                eq() { return chain; },
+                is(col: string, val: unknown) {
+                  if (col === 'status_message_id' && val === null) {
+                    requireNullStatusMsg = true;
+                  }
+                  return chain;
+                },
+                select() {
+                  return {
+                    async maybeSingle() {
+                      if (!draftRow || draftRow.status !== 'collecting') {
+                        return { data: null, error: null };
+                      }
+                      if (requireNullStatusMsg && draftRow.status_message_id !== null) {
+                        return { data: null, error: null };
+                      }
+                      draftRow = { ...draftRow, ...patch };
+                      return { data: { ...draftRow }, error: null };
+                    },
+                  };
+                },
+              };
+              return chain;
+            },
+          };
+        }
+        return {};
+      },
+    };
+
+    const supabaseDeps = createSupabaseTelegramDeps(fakeAdmin as never, TEST_ENV);
+    let sentCounter = 800;
+    const sendMessage = vi.fn(async () => ({ message_id: ++sentCounter }));
+    const editMessageText = vi.fn().mockResolvedValue(undefined);
+    const deleteMessage = vi.fn().mockResolvedValue(undefined);
+
+    const adapter = createTelegramChatAdapter({
+      ...supabaseDeps,
+      botApi: { sendMessage, editMessageText, deleteMessage, answerCallbackQuery: vi.fn() },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Kakak',
+        default_mode: 'product_promo',
+      }),
+      findOpenAwaitingFootageJob: async () => null,
+    });
+
+    await Promise.all([
+      adapter.handleIncomingUpdate({
+        message: { chat: { id: 10 }, from: { id: 10 }, media_group_id: 'g1', photo: [{ file_id: 'f1' }] },
+      }),
+      adapter.handleIncomingUpdate({
+        message: { chat: { id: 10 }, from: { id: 10 }, media_group_id: 'g1', photo: [{ file_id: 'f2' }] },
+      }),
+      adapter.handleIncomingUpdate({
+        message: { chat: { id: 10 }, from: { id: 10 }, media_group_id: 'g1', photo: [{ file_id: 'f3' }] },
+      }),
+    ]);
+
+    expect(rpcCalls).toEqual([
+      'append_telegram_draft',
+      'append_telegram_draft',
+      'append_telegram_draft',
+    ]);
+    const finalDraft = await supabaseDeps.getActiveDraft!(CREATOR_1);
+    expect(finalDraft?.media_items).toHaveLength(3);
+    expect(finalDraft?.status_message_id).toBe(801);
+    expect(deleteMessage).toHaveBeenCalled();
+  });
+
+  it('atomically claims draft on callback double-tap, rolls back on failure, and avoids hardcoded document MIME', async () => {
+    let draftStatus: 'collecting' | 'submitted' | 'discarded' = 'collecting';
+    const claimActiveDraft = vi.fn(async () => {
+      if (draftStatus !== 'collecting') return null;
+      draftStatus = 'submitted';
+      return {
+        id: 'd-atomic',
+        status_message_id: 900,
+        text_notes: ['Buat skrip'],
+        reference_urls: [],
+        voice_file_ids: [],
+        media_items: [{ type: 'photo' as const, fileId: 'png-doc-1' }],
+      };
+    });
+    const markDraftStatus = vi.fn(async (_cid: string, _did: string, nextStatus: 'collecting' | 'submitted' | 'discarded') => {
+      draftStatus = nextStatus;
+    });
+    const createJobFromDraft = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Gemini timeout'))
+      .mockResolvedValueOnce({
+        id: 'job-ok',
+        title: 'Skrip PNG',
+        mode: 'product_promo',
+        hook_text: 'Hook!',
+      });
+    const saveCreatorAssetFromTelegram = vi.fn().mockResolvedValue({ id: 'asset-png' });
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 901 });
+    const downloadFile = vi.fn().mockResolvedValue({
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      mimeType: 'image/png',
+    });
+
+    const adapter = createTelegramChatAdapter({
+      botApi: {
+        sendMessage,
+        editMessageText: vi.fn(),
+        answerCallbackQuery,
+        downloadFile,
+      },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Kakak',
+        default_mode: 'product_promo',
+      }),
+      claimActiveDraft,
+      markDraftStatus,
+      createJobFromDraft,
+      saveCreatorAssetFromTelegram,
+      issueJobMagicUrl: async () => 'https://app.example.test/api/auth/magic?token=ok',
+    } as never);
+
+    // Document PNG without mime_type must NOT get hardcoded image/jpeg; uses downloaded.mimeType (image/png)
+    const upsertActiveDraft = vi.fn().mockResolvedValue({
+      id: 'd-doc',
+      status_message_id: null,
+      text_notes: [],
+      reference_urls: [],
+      voice_file_ids: [],
+      media_items: [{ type: 'photo', fileId: 'png-doc-1' }],
+    });
+    const docAdapter = createTelegramChatAdapter({
+      botApi: { sendMessage, editMessageText: vi.fn(), answerCallbackQuery },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Kakak',
+        default_mode: 'product_promo',
+      }),
+      upsertActiveDraft,
+    } as never);
+    await docAdapter.handleIncomingUpdate({
+      message: {
+        chat: { id: 10 },
+        from: { id: 10 },
+        document: { file_id: 'png-doc-1', file_name: 'produk.png', file_size: 2048 },
+      },
+    });
+    expect(upsertActiveDraft).toHaveBeenCalledWith(
+      CREATOR_1,
+      expect.objectContaining({
+        mediaItem: expect.objectContaining({ fileId: 'png-doc-1', mimeType: 'image/png' }),
+      }),
+    );
+
+    // First click fails in createJobFromDraft -> rolls back to collecting
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-fail-1',
+        from: { id: 10 },
+        message: { chat: { id: 10 }, message_id: 900 },
+        data: 'draft:create_script',
+      },
+    });
+    expect(draftStatus).toBe('collecting');
+    expect(saveCreatorAssetFromTelegram).toHaveBeenCalledWith(
+      CREATOR_1,
+      expect.objectContaining({ mimeType: 'image/png' }),
+    );
+
+    // Retry succeeds; concurrent second tap gets null from claimActiveDraft and does not create duplicate job
+    await Promise.all([
+      adapter.handleIncomingUpdate({
+        callback_query: {
+          id: 'cb-ok-1',
+          from: { id: 10 },
+          message: { chat: { id: 10 }, message_id: 900 },
+          data: 'draft:create_script',
+        },
+      }),
+      adapter.handleIncomingUpdate({
+        callback_query: {
+          id: 'cb-dup-2',
+          from: { id: 10 },
+          message: { chat: { id: 10 }, message_id: 900 },
+          data: 'draft:create_script',
+        },
+      }),
+    ]);
+    expect(createJobFromDraft).toHaveBeenCalledTimes(2);
+    expect(draftStatus).toBe('submitted');
+  });
+
+  it('marks job failed and notifies user with PWA magic link when attachVlogToJob dispatch fails', async () => {
+    const jobRow = {
+      id: JOB_VLOG,
+      creator_id: CREATOR_1,
+      mode: 'vlog_affiliate',
+      status: 'awaiting_footage',
+      title: 'Vlog Kopi',
+      final_video_path: null,
+      last_failed_stage: null as string | null,
+      error_message: null as string | null,
+    };
+    const renderRunUpdates: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('api.github.com')) {
+          return new Response('GitHub Actions unavailable', { status: 502 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }),
+    );
+
+    const fakeAdmin = {
+      storage: {
+        from() {
+          return {
+            async upload() { return { error: null }; },
+            async remove() { return { error: null }; },
+          };
+        },
+      },
+      from(table: string) {
+        if (table === 'content_jobs') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                async maybeSingle() {
+                  return { data: { ...jobRow }, error: null };
+                },
+              };
+            },
+            update(patch: Record<string, unknown>) {
+              Object.assign(jobRow, patch);
+              return {
+                eq() { return this; },
+                select() {
+                  return {
+                    async maybeSingle() {
+                      return { data: { id: jobRow.id }, error: null };
+                    },
+                  };
+                },
+                then(resolve: (v: { error: null }) => void) {
+                  resolve({ error: null });
+                },
+              };
+            },
+          };
+        }
+        if (table === 'job_inputs') {
+          return {
+            async insert() { return { error: null }; },
+            delete() { return { eq() { return this; } }; },
+          };
+        }
+        if (table === 'render_runs') {
+          return {
+            insert() {
+              return {
+                select() {
+                  return {
+                    async single() {
+                      return { data: { id: 'run-fail-1' }, error: null };
+                    },
+                  };
+                },
+              };
+            },
+            update(patch: Record<string, unknown>) {
+              renderRunUpdates.push(patch);
+              return {
+                eq() { return this; },
+                then(resolve: (v: { error: null }) => void) {
+                  resolve({ error: null });
+                },
+              };
+            },
+          };
+        }
+        return {};
+      },
+    };
+
+    const deps = createSupabaseTelegramDeps(fakeAdmin as never, TEST_ENV);
+    const mp4Bytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+
+    await expect(
+      deps.attachVlogToJob!(CREATOR_1, JOB_VLOG, {
+        bytes: mp4Bytes,
+        mimeType: 'video/mp4',
+      }),
+    ).rejects.toThrow(/GitHub workflow_dispatch/i);
+
+    expect(jobRow.status).toBe('failed');
+    expect(jobRow.last_failed_stage).toBe('rendering_video');
+    expect(renderRunUpdates.some((u) => u.status === 'failed')).toBe(true);
+
+    // Reset job to awaiting_footage and exercise callback error notification with PWA magic link
+    jobRow.status = 'awaiting_footage';
+    jobRow.last_failed_stage = null;
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 950 });
+    const answerCallbackQuery = vi.fn().mockResolvedValue(undefined);
+    const adapter = createTelegramChatAdapter({
+      ...deps,
+      botApi: {
+        sendMessage,
+        editMessageText: vi.fn(),
+        answerCallbackQuery,
+        downloadFile: vi.fn().mockResolvedValue({
+          bytes: mp4Bytes,
+          mimeType: 'video/mp4',
+        }),
+      },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Kakak',
+        default_mode: 'vlog_affiliate',
+      }),
+      claimActiveDraft: async () => ({
+        id: 'd-vlog-fail',
+        status_message_id: 949,
+        text_notes: [],
+        reference_urls: [],
+        voice_file_ids: [],
+        media_items: [{ type: 'video', fileId: 'v-fail', mimeType: 'video/mp4' }],
+      }),
+      markDraftStatus: vi.fn().mockResolvedValue(undefined),
+      issueJobMagicUrl: async () => `https://app.example.test/api/auth/magic?token=${JOB_VLOG}`,
+    });
+
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-vlog-dispatch-fail',
+        from: { id: 10 },
+        message: { chat: { id: 10 }, message_id: 949 },
+        data: `draft:attach_vlog:${JOB_VLOG}`,
+      },
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith(
+      10,
+      expect.stringMatching(/render gagal dimulai/i),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: expect.stringMatching(/Ulangi Render/i),
+                url: `https://app.example.test/api/auth/magic?token=${JOB_VLOG}`,
+              },
+            ],
+          ],
+        },
+      }),
     );
   });
 });

@@ -3,21 +3,27 @@ import type { DailyBriefIdea } from '@/lib/adapters/llm/types';
 import { createGeminiLlmAdapter } from '@/lib/adapters/llm/gemini';
 import {
   createPostgresNonceStore,
+  ForbiddenError,
   issueMagicLinkToken,
   MAGIC_LINK_TTL_MS,
   type AuthContext,
 } from '@/lib/auth/session';
 import {
+  AssetValidationError,
   createCreatorAsset,
   createGeminiVisualDistiller,
+  CreatorValidationError,
   isValidUuid,
+  NotFoundError,
   type CreatorMode,
 } from '@/lib/creator/dna-service';
 import type { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import type { AppEnv } from '@/lib/env';
 import {
   assertValidJobTransition,
+  buildFailurePatch,
   INPUTS_EPHEMERAL_BUCKET,
+  InvalidJobTransitionError,
 } from '@/lib/jobs/state-machine';
 import {
   dispatchRenderRun,
@@ -86,11 +92,24 @@ export interface TelegramBotApi {
     callbackQueryId: string,
     opts?: { text?: string; show_alert?: boolean },
   ): Promise<void>;
+  deleteMessage?(chatId: number, messageId: number): Promise<void>;
   downloadFile?(fileId: string): Promise<{
     bytes: Uint8Array;
     filePath?: string;
     mimeType?: string;
   }>;
+}
+
+export class VlogRenderDispatchError extends CreatorValidationError {
+  readonly jobId: string;
+  readonly jobTitle: string | null;
+
+  constructor(jobId: string, jobTitle: string | null, message: string) {
+    super(message);
+    this.name = 'VlogRenderDispatchError';
+    this.jobId = jobId;
+    this.jobTitle = jobTitle;
+  }
 }
 
 export type ConsumePairingResult =
@@ -121,10 +140,11 @@ export interface TelegramDeps {
     patch: ActiveDraftPatch,
   ) => Promise<ActiveDraftState>;
   getActiveDraft?: (creatorId: string) => Promise<ActiveDraftState | null>;
+  claimActiveDraft?: (creatorId: string) => Promise<ActiveDraftState | null>;
   markDraftStatus?: (
     creatorId: string,
     draftId: string,
-    status: 'submitted' | 'discarded',
+    status: 'collecting' | 'submitted' | 'discarded',
   ) => Promise<void>;
   discardActiveDraft?: (creatorId: string) => Promise<void>;
   findOpenAwaitingFootageJob?: (
@@ -237,17 +257,27 @@ export function createTelegramBotApi(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) {
-      throw new Error(`Telegram ${method} failed with status ${res.status}`);
-    }
-    const json = (await res.json()) as {
+    let json: {
       ok?: boolean;
       result?: T;
       description?: string;
-    };
-    if (!json.ok) {
+    } | null = null;
+    try {
+      json = (await res.json()) as {
+        ok?: boolean;
+        result?: T;
+        description?: string;
+      };
+    } catch {
+      json = null;
+    }
+    if (!res.ok) {
+      const desc = json?.description ? `: ${json.description}` : '';
+      throw new Error(`Telegram ${method} failed with status ${res.status}${desc}`);
+    }
+    if (!json || !json.ok) {
       throw new Error(
-        `Telegram ${method} rejected: ${json.description ?? 'unknown error'}`,
+        `Telegram ${method} rejected: ${json?.description ?? 'unknown error'}`,
       );
     }
     return json.result as T;
@@ -276,6 +306,12 @@ export function createTelegramBotApi(
         callback_query_id: callbackQueryId,
         ...(opts?.text ? { text: opts.text } : {}),
         ...(opts?.show_alert !== undefined ? { show_alert: opts.show_alert } : {}),
+      });
+    },
+    async deleteMessage(chatId, messageId) {
+      await callTelegramMethod('deleteMessage', {
+        chat_id: chatId,
+        message_id: messageId,
       });
     },
     async downloadFile(fileId) {
@@ -360,6 +396,46 @@ function isImageDocument(doc: TelegramMediaFile | undefined): boolean {
     mime === 'image/webp' ||
     IMAGE_FILE_EXT_RE.test(name)
   );
+}
+
+function inferMimeFromFileName(fileName?: string): string | undefined {
+  if (!fileName) return undefined;
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  return undefined;
+}
+
+function resolveDownloadedMime(
+  downloadedMime: string | undefined,
+  itemMime: string | undefined,
+  expectedPrefix: 'image/' | 'video/' | 'audio/',
+  fallback: string,
+): string {
+  if (downloadedMime && downloadedMime.startsWith(expectedPrefix)) {
+    return downloadedMime;
+  }
+  if (itemMime && itemMime.startsWith(expectedPrefix)) {
+    return itemMime;
+  }
+  return fallback;
+}
+
+function toSafeCallbackErrorMessage(err: unknown): string {
+  if (
+    err instanceof CreatorValidationError ||
+    err instanceof AssetValidationError ||
+    err instanceof NotFoundError ||
+    err instanceof InvalidJobTransitionError ||
+    err instanceof ForbiddenError
+  ) {
+    return err.message;
+  }
+  return 'Terjadi kesalahan pada server. Silakan coba lagi.';
 }
 
 function extractTextAndTikTokUrl(rawText: string | undefined): {
@@ -504,9 +580,29 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
         : null;
 
     if (newMessageId && deps.upsertActiveDraft) {
-      await deps.upsertActiveDraft(input.creatorId, {
+      const claimedDraft = await deps.upsertActiveDraft(input.creatorId, {
+        draftId: input.draft.id,
+        claimIfNull: true,
         statusMessageId: newMessageId,
       });
+      const winningMessageId = claimedDraft.status_message_id ?? newMessageId;
+      if (winningMessageId !== newMessageId) {
+        if (deps.botApi.deleteMessage) {
+          await deps.botApi
+            .deleteMessage(input.chatId, newMessageId)
+            .catch(() => undefined);
+        }
+        const latestContent = buildDraftCardContent(
+          claimedDraft,
+          input.awaitingVlogJob,
+        );
+        await deps.botApi
+          .editMessageText(input.chatId, winningMessageId, latestContent.text, {
+            reply_markup: latestContent.reply_markup,
+          })
+          .catch(() => undefined);
+        return winningMessageId;
+      }
     }
     return newMessageId;
   }
@@ -786,13 +882,16 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       };
       patch.mediaItem = item;
     } else if (isImageDocument(message.document) && message.document) {
+      const docMime =
+        message.document.mime_type ||
+        inferMimeFromFileName(message.document.file_name);
       patch.mediaItem = {
         type: 'photo',
         fileId: message.document.file_id,
         ...(message.document.file_unique_id
           ? { fileUniqueId: message.document.file_unique_id }
           : {}),
-        mimeType: message.document.mime_type ?? 'image/jpeg',
+        ...(docMime ? { mimeType: docMime } : {}),
         ...(message.document.file_size
           ? { fileSize: message.document.file_size }
           : {}),
@@ -804,17 +903,20 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
         ...(message.video.file_unique_id
           ? { fileUniqueId: message.video.file_unique_id }
           : {}),
-        mimeType: message.video.mime_type ?? 'video/mp4',
+        ...(message.video.mime_type ? { mimeType: message.video.mime_type } : {}),
         ...(message.video.file_size ? { fileSize: message.video.file_size } : {}),
       };
     } else if (docIsVideo && message.document) {
+      const docMime =
+        message.document.mime_type ||
+        inferMimeFromFileName(message.document.file_name);
       patch.mediaItem = {
         type: 'video',
         fileId: message.document.file_id,
         ...(message.document.file_unique_id
           ? { fileUniqueId: message.document.file_unique_id }
           : {}),
-        mimeType: message.document.mime_type ?? 'video/mp4',
+        ...(docMime ? { mimeType: docMime } : {}),
         ...(message.document.file_size
           ? { fileSize: message.document.file_size }
           : {}),
@@ -889,13 +991,52 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
     await safeAnswerCallback(callbackId, '✅ Draft script siap!');
   }
 
+  async function acquireDraftForSubmission(creatorId: string): Promise<{
+    draft: ActiveDraftState | null;
+    claimedAtomically: boolean;
+  }> {
+    if (deps.claimActiveDraft) {
+      return {
+        draft: await deps.claimActiveDraft(creatorId),
+        claimedAtomically: true,
+      };
+    }
+    if (deps.getActiveDraft) {
+      return {
+        draft: await deps.getActiveDraft(creatorId),
+        claimedAtomically: false,
+      };
+    }
+    return { draft: null, claimedAtomically: false };
+  }
+
+  async function releaseClaimedDraft(
+    creatorId: string,
+    draft: ActiveDraftState,
+    claimedAtomically: boolean,
+  ): Promise<void> {
+    if (claimedAtomically && draft.id && deps.markDraftStatus) {
+      await deps.markDraftStatus(creatorId, draft.id, 'collecting').catch(() => undefined);
+    }
+  }
+
+  async function finalizeDraftSubmission(
+    creatorId: string,
+    draft: ActiveDraftState,
+    claimedAtomically: boolean,
+  ): Promise<void> {
+    if (!claimedAtomically && draft.id && deps.markDraftStatus) {
+      await deps.markDraftStatus(creatorId, draft.id, 'submitted');
+    }
+  }
+
   async function handleCreateScriptCallback(
     callbackId: string,
     chatId: number,
     creator: ChatCreatorProfile,
   ): Promise<void> {
     if (
-      !deps.getActiveDraft ||
+      (!deps.claimActiveDraft && !deps.getActiveDraft) ||
       !deps.createJobFromDraft ||
       !deps.issueJobMagicUrl
     ) {
@@ -903,7 +1044,9 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
-    const draft = await deps.getActiveDraft(creator.id);
+    const { draft, claimedAtomically } = await acquireDraftForSubmission(
+      creator.id,
+    );
     if (!draft) {
       await safeAnswerCallback(
         callbackId,
@@ -913,65 +1056,78 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
-    const selectedAssetIds: string[] = [];
-    if (deps.saveCreatorAssetFromTelegram && deps.botApi.downloadFile) {
-      const photos = draft.media_items.filter((m) => m.type === 'photo');
-      for (let idx = 0; idx < photos.length; idx++) {
-        try {
-          const downloaded = await deps.botApi.downloadFile(photos[idx].fileId);
-          const saved = await deps.saveCreatorAssetFromTelegram(creator.id, {
-            bytes: downloaded.bytes,
-            mimeType: photos[idx].mimeType ?? downloaded.mimeType ?? 'image/jpeg',
-            label: `Foto Telegram ${idx + 1}`,
-          });
-          selectedAssetIds.push(saved.id);
-        } catch {
-          // Continue with available assets/notes if one photo fails.
+    try {
+      const selectedAssetIds: string[] = [];
+      if (deps.saveCreatorAssetFromTelegram && deps.botApi.downloadFile) {
+        const photos = draft.media_items.filter((m) => m.type === 'photo');
+        for (let idx = 0; idx < photos.length; idx++) {
+          try {
+            const downloaded = await deps.botApi.downloadFile(photos[idx].fileId);
+            const saved = await deps.saveCreatorAssetFromTelegram(creator.id, {
+              bytes: downloaded.bytes,
+              mimeType: resolveDownloadedMime(
+                downloaded.mimeType,
+                photos[idx].mimeType,
+                'image/',
+                'image/jpeg',
+              ),
+              label: `Foto Telegram ${idx + 1}`,
+            });
+            selectedAssetIds.push(saved.id);
+          } catch {
+            // Continue with available assets/notes if one photo fails.
+          }
         }
       }
-    }
 
-    let voiceNote:
-      | { bytes: Uint8Array; mimeType: string; languageHint?: string }
-      | undefined;
-    if (draft.voice_file_ids.length > 0 && deps.botApi.downloadFile) {
-      try {
-        const downloaded = await deps.botApi.downloadFile(
-          draft.voice_file_ids[0],
-        );
-        voiceNote = {
-          bytes: downloaded.bytes,
-          mimeType: downloaded.mimeType ?? 'audio/ogg',
-          languageHint: 'id',
-        };
-      } catch {
-        // Non-blocking fallback if voice file download fails.
+      let voiceNote:
+        | { bytes: Uint8Array; mimeType: string; languageHint?: string }
+        | undefined;
+      if (draft.voice_file_ids.length > 0 && deps.botApi.downloadFile) {
+        try {
+          const downloaded = await deps.botApi.downloadFile(
+            draft.voice_file_ids[0],
+          );
+          voiceNote = {
+            bytes: downloaded.bytes,
+            mimeType: resolveDownloadedMime(
+              downloaded.mimeType,
+              undefined,
+              'audio/',
+              'audio/ogg',
+            ),
+            languageHint: 'id',
+          };
+        } catch {
+          // Non-blocking fallback if voice file download fails.
+        }
       }
+
+      const job = await deps.createJobFromDraft(creator, {
+        inputText: draft.text_notes.join('\n\n'),
+        inputReferenceUrl: draft.reference_urls[0] ?? null,
+        selectedAssetIds,
+        voiceNote,
+      });
+
+      await finalizeDraftSubmission(creator.id, draft, claimedAtomically);
+
+      const magicUrl = await deps.issueJobMagicUrl(creator.id, job.id);
+      await sendApprovalPrompt({
+        creatorId: creator.id,
+        telegramUserId: chatId,
+        jobId: job.id,
+        title: job.title,
+        mode: job.mode,
+        hookText: job.hook_text,
+        magicUrl,
+        stage: 'script',
+      });
+      await safeAnswerCallback(callbackId, '🚀 Script berhasil dibuat!');
+    } catch (err) {
+      await releaseClaimedDraft(creator.id, draft, claimedAtomically);
+      throw err;
     }
-
-    const job = await deps.createJobFromDraft(creator, {
-      inputText: draft.text_notes.join('\n\n'),
-      inputReferenceUrl: draft.reference_urls[0] ?? null,
-      selectedAssetIds,
-      voiceNote,
-    });
-
-    if (draft.id && deps.markDraftStatus) {
-      await deps.markDraftStatus(creator.id, draft.id, 'submitted');
-    }
-
-    const magicUrl = await deps.issueJobMagicUrl(creator.id, job.id);
-    await sendApprovalPrompt({
-      creatorId: creator.id,
-      telegramUserId: chatId,
-      jobId: job.id,
-      title: job.title,
-      mode: job.mode,
-      hookText: job.hook_text,
-      magicUrl,
-      stage: 'script',
-    });
-    await safeAnswerCallback(callbackId, '🚀 Script berhasil dibuat!');
   }
 
   async function handleSaveAssetsCallback(
@@ -980,7 +1136,7 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
     creator: ChatCreatorProfile,
   ): Promise<void> {
     if (
-      !deps.getActiveDraft ||
+      (!deps.claimActiveDraft && !deps.getActiveDraft) ||
       !deps.saveCreatorAssetFromTelegram ||
       !deps.botApi.downloadFile
     ) {
@@ -988,9 +1144,14 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
-    const draft = await deps.getActiveDraft(creator.id);
+    const { draft, claimedAtomically } = await acquireDraftForSubmission(
+      creator.id,
+    );
     const photos = draft?.media_items.filter((m) => m.type === 'photo') ?? [];
     if (!draft || photos.length === 0) {
+      if (draft) {
+        await releaseClaimedDraft(creator.id, draft, claimedAtomically);
+      }
       await safeAnswerCallback(
         callbackId,
         'Tidak ada foto di draft untuk disimpan ke Galeri.',
@@ -999,26 +1160,34 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
-    let savedCount = 0;
-    for (let idx = 0; idx < photos.length; idx++) {
-      const downloaded = await deps.botApi.downloadFile(photos[idx].fileId);
-      await deps.saveCreatorAssetFromTelegram(creator.id, {
-        bytes: downloaded.bytes,
-        mimeType: photos[idx].mimeType ?? downloaded.mimeType ?? 'image/jpeg',
-        label: `Aset Telegram ${idx + 1}`,
-      });
-      savedCount += 1;
-    }
+    try {
+      let savedCount = 0;
+      for (let idx = 0; idx < photos.length; idx++) {
+        const downloaded = await deps.botApi.downloadFile(photos[idx].fileId);
+        await deps.saveCreatorAssetFromTelegram(creator.id, {
+          bytes: downloaded.bytes,
+          mimeType: resolveDownloadedMime(
+            downloaded.mimeType,
+            photos[idx].mimeType,
+            'image/',
+            'image/jpeg',
+          ),
+          label: `Aset Telegram ${idx + 1}`,
+        });
+        savedCount += 1;
+      }
 
-    if (draft.id && deps.markDraftStatus) {
-      await deps.markDraftStatus(creator.id, draft.id, 'submitted');
-    }
+      await finalizeDraftSubmission(creator.id, draft, claimedAtomically);
 
-    await sendHtmlText(
-      chatId,
-      `💾 <b>${savedCount} foto</b> berhasil disimpan ke Galeri Aset.`,
-    );
-    await safeAnswerCallback(callbackId, '💾 Disimpan ke Galeri!');
+      await sendHtmlText(
+        chatId,
+        `💾 <b>${savedCount} foto</b> berhasil disimpan ke Galeri Aset.`,
+      );
+      await safeAnswerCallback(callbackId, '💾 Disimpan ke Galeri!');
+    } catch (err) {
+      await releaseClaimedDraft(creator.id, draft, claimedAtomically);
+      throw err;
+    }
   }
 
   async function handleAttachVlogCallback(
@@ -1028,7 +1197,7 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
     jobId: string,
   ): Promise<void> {
     if (
-      !deps.getActiveDraft ||
+      (!deps.claimActiveDraft && !deps.getActiveDraft) ||
       !deps.attachVlogToJob ||
       !deps.botApi.downloadFile
     ) {
@@ -1036,9 +1205,14 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
-    const draft = await deps.getActiveDraft(creator.id);
+    const { draft, claimedAtomically } = await acquireDraftForSubmission(
+      creator.id,
+    );
     const video = draft?.media_items.find((m) => m.type === 'video');
     if (!draft || !video) {
+      if (draft) {
+        await releaseClaimedDraft(creator.id, draft, claimedAtomically);
+      }
       await safeAnswerCallback(
         callbackId,
         'Kirim video vlog terlebih dahulu untuk dipasang ke job ini.',
@@ -1051,46 +1225,80 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       typeof video.fileSize === 'number' &&
       video.fileSize > MAX_TELEGRAM_DOWNLOAD_BYTES
     ) {
+      await releaseClaimedDraft(creator.id, draft, claimedAtomically);
       await handleOversizedVideoFallback(chatId, creator.id);
       await safeAnswerCallback(callbackId, 'Video > 20 MB, unggah via App.');
       return;
     }
 
-    let downloaded: { bytes: Uint8Array; filePath?: string; mimeType?: string };
     try {
-      downloaded = await deps.botApi.downloadFile(video.fileId);
+      let downloaded: { bytes: Uint8Array; filePath?: string; mimeType?: string };
+      try {
+        downloaded = await deps.botApi.downloadFile(video.fileId);
+      } catch (err) {
+        if (err instanceof Error && /20 MB/i.test(err.message)) {
+          await releaseClaimedDraft(creator.id, draft, claimedAtomically);
+          await handleOversizedVideoFallback(chatId, creator.id);
+          await safeAnswerCallback(callbackId, 'Video > 20 MB, unggah via App.');
+          return;
+        }
+        throw err;
+      }
+
+      const attached = await deps.attachVlogToJob(creator.id, jobId, {
+        bytes: downloaded.bytes,
+        mimeType: resolveDownloadedMime(
+          downloaded.mimeType,
+          video.mimeType,
+          'video/',
+          'video/mp4',
+        ),
+      });
+
+      await finalizeDraftSubmission(creator.id, draft, claimedAtomically);
+
+      const magicUrl = deps.issueJobMagicUrl
+        ? await deps.issueJobMagicUrl(creator.id, attached.jobId)
+        : '';
+      const safeTitle = escapeTelegramHtml(attached.title || attached.jobId);
+      const msg = `🎬 Video vlog berhasil dipasang ke <b>${safeTitle}</b> dan sedang disiapkan untuk render.`;
+      if (magicUrl) {
+        await deps.botApi.sendMessage(chatId, msg, {
+          reply_markup: {
+            inline_keyboard: [[{ text: '📱 Lihat di App', url: magicUrl }]],
+          },
+        });
+      } else {
+        await sendHtmlText(chatId, msg);
+      }
+      await safeAnswerCallback(callbackId, '🎬 Video vlog terpasang!');
     } catch (err) {
-      if (err instanceof Error && /20 MB/i.test(err.message)) {
-        await handleOversizedVideoFallback(chatId, creator.id);
-        await safeAnswerCallback(callbackId, 'Video > 20 MB, unggah via App.');
+      if (err instanceof VlogRenderDispatchError) {
+        await finalizeDraftSubmission(creator.id, draft, claimedAtomically);
+        const magicUrl = deps.issueJobMagicUrl
+          ? await deps.issueJobMagicUrl(creator.id, err.jobId)
+          : '';
+        const safeTitle = escapeTelegramHtml(err.jobTitle || err.jobId);
+        const msg = `⚠️ Video vlog terpasang ke <b>${safeTitle}</b>, tetapi antrean render gagal dimulai. Buka aplikasi untuk mengulang render.`;
+        if (magicUrl) {
+          await deps.botApi.sendMessage(chatId, msg, {
+            reply_markup: {
+              inline_keyboard: [[{ text: '📱 Ulangi Render di App', url: magicUrl }]],
+            },
+          });
+        } else {
+          await sendHtmlText(chatId, msg);
+        }
+        await safeAnswerCallback(
+          callbackId,
+          'Video terpasang, namun render gagal dimulai.',
+          true,
+        );
         return;
       }
+      await releaseClaimedDraft(creator.id, draft, claimedAtomically);
       throw err;
     }
-    const attached = await deps.attachVlogToJob(creator.id, jobId, {
-      bytes: downloaded.bytes,
-      mimeType: video.mimeType ?? downloaded.mimeType ?? 'video/mp4',
-    });
-
-    if (draft.id && deps.markDraftStatus) {
-      await deps.markDraftStatus(creator.id, draft.id, 'submitted');
-    }
-
-    const magicUrl = deps.issueJobMagicUrl
-      ? await deps.issueJobMagicUrl(creator.id, attached.jobId)
-      : '';
-    const safeTitle = escapeTelegramHtml(attached.title || attached.jobId);
-    const msg = `🎬 Video vlog berhasil dipasang ke <b>${safeTitle}</b> dan sedang disiapkan untuk render.`;
-    if (magicUrl) {
-      await deps.botApi.sendMessage(chatId, msg, {
-        reply_markup: {
-          inline_keyboard: [[{ text: '📱 Lihat di App', url: magicUrl }]],
-        },
-      });
-    } else {
-      await sendHtmlText(chatId, msg);
-    }
-    await safeAnswerCallback(callbackId, '🎬 Video vlog terpasang!');
   }
 
   async function handleDiscardCallback(
@@ -1126,6 +1334,9 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
     creator: ChatCreatorProfile,
     scheduleId: string,
   ): Promise<void> {
+    if (!isValidUuid(scheduleId)) {
+      throw new CreatorValidationError('ID jadwal publish tidak valid.');
+    }
     if (!deps.markPublished) {
       await safeAnswerCallback(callbackId, 'Fitur publish belum tersedia.');
       return;
@@ -1203,8 +1414,7 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
 
       await safeAnswerCallback(query.id, 'Aksi tidak dikenali.');
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Terjadi kesalahan pada server.';
+      const msg = toSafeCallbackErrorMessage(err);
       await safeAnswerCallback(query.id, truncateLabel(msg, 180), true);
     }
   }
@@ -1389,82 +1599,94 @@ export function createSupabaseTelegramDeps(
       if (error) throw error;
     },
     async upsertActiveDraft(creatorId, patch) {
-      let existing = await fetchCollectingDraft(creatorId);
-      if (!existing) {
-        const initialRow = {
-          creator_id: creatorId,
-          status_message_id: patch.statusMessageId ?? null,
-          text_notes: patch.textNote ? [patch.textNote] : [],
-          reference_urls: patch.referenceUrl ? [patch.referenceUrl] : [],
-          voice_file_ids: patch.voiceFileId ? [patch.voiceFileId] : [],
-          media_items: patch.mediaItem ? [patch.mediaItem] : [],
-          status: 'collecting' as const,
-        };
-        const { data: inserted, error: insertErr } = await admin
+      const hasContentPatch =
+        Boolean(patch.textNote) ||
+        Boolean(patch.referenceUrl) ||
+        Boolean(patch.voiceFileId) ||
+        Boolean(patch.mediaItem);
+
+      let currentDraft: ActiveDraftState | null = null;
+      if (hasContentPatch) {
+        const { data, error } = await admin.rpc('append_telegram_draft', {
+          p_creator_id: creatorId,
+          p_text_note: patch.textNote ?? null,
+          p_reference_url: patch.referenceUrl ?? null,
+          p_voice_file_id: patch.voiceFileId ?? null,
+          p_media_item: patch.mediaItem ?? null,
+        });
+        if (error) throw error;
+        const row = Array.isArray(data) ? data[0] : data;
+        if (!row) {
+          throw new Error('Gagal memperbarui draft Telegram.');
+        }
+        currentDraft = row as unknown as ActiveDraftState;
+      }
+
+      if (patch.statusMessageId !== undefined) {
+        const targetDraftId = patch.draftId ?? currentDraft?.id;
+        let query = admin
           .from('telegram_drafts')
-          .insert(initialRow)
+          .update({ status_message_id: patch.statusMessageId })
+          .eq('creator_id', creatorId)
+          .eq('status', 'collecting');
+        if (targetDraftId) {
+          query = query.eq('id', targetDraftId);
+        }
+        if (patch.claimIfNull) {
+          query = query.is('status_message_id', null);
+        }
+        const { data: claimed, error: updateErr } = await query
           .select(
             'id, creator_id, status_message_id, text_notes, reference_urls, voice_file_ids, media_items, status',
           )
-          .single();
+          .maybeSingle();
 
-        if (!insertErr && inserted) {
-          return inserted as unknown as ActiveDraftState;
+        if (updateErr) throw updateErr;
+        if (claimed) {
+          return claimed as unknown as ActiveDraftState;
         }
-        if (!isUniqueConstraintError(insertErr)) {
-          throw insertErr ?? new Error('Gagal membuat draft Telegram.');
-        }
-        existing = await fetchCollectingDraft(creatorId);
-        if (!existing) {
-          throw new Error('Gagal memuat draft Telegram.');
+        const latest = await fetchCollectingDraft(creatorId);
+        if (latest) {
+          return latest;
         }
       }
 
-      const nextTextNotes = patch.textNote
-        ? [...(existing.text_notes ?? []), patch.textNote]
-        : existing.text_notes ?? [];
-      const nextRefUrls = patch.referenceUrl
-        ? [...(existing.reference_urls ?? []), patch.referenceUrl]
-        : existing.reference_urls ?? [];
-      const nextVoiceIds = patch.voiceFileId
-        ? [...(existing.voice_file_ids ?? []), patch.voiceFileId]
-        : existing.voice_file_ids ?? [];
-      const nextMediaItems = patch.mediaItem
-        ? [...(existing.media_items ?? []), patch.mediaItem]
-        : existing.media_items ?? [];
-      const nextStatusMessageId =
-        patch.statusMessageId ?? existing.status_message_id ?? null;
+      if (currentDraft) {
+        return currentDraft;
+      }
 
-      const { data: updated, error: updateErr } = await admin
+      const existing = await fetchCollectingDraft(creatorId);
+      if (!existing) {
+        throw new Error('Gagal memuat draft Telegram.');
+      }
+      return existing;
+    },
+    getActiveDraft: fetchCollectingDraft,
+    async claimActiveDraft(creatorId) {
+      const { data, error } = await admin
         .from('telegram_drafts')
-        .update({
-          status_message_id: nextStatusMessageId,
-          text_notes: nextTextNotes,
-          reference_urls: nextRefUrls,
-          voice_file_ids: nextVoiceIds,
-          media_items: nextMediaItems,
-        })
-        .eq('id', existing.id!)
+        .update({ status: 'submitted' })
         .eq('creator_id', creatorId)
         .eq('status', 'collecting')
         .select(
           'id, creator_id, status_message_id, text_notes, reference_urls, voice_file_ids, media_items, status',
         )
-        .single();
-
-      if (updateErr || !updated) {
-        throw updateErr ?? new Error('Gagal memperbarui draft Telegram.');
-      }
-      return updated as unknown as ActiveDraftState;
+        .maybeSingle();
+      if (error) throw error;
+      return (data as unknown as ActiveDraftState | null) ?? null;
     },
-    getActiveDraft: fetchCollectingDraft,
     async markDraftStatus(creatorId, draftId, status) {
-      const { error } = await admin
+      let query = admin
         .from('telegram_drafts')
         .update({ status })
         .eq('id', draftId)
-        .eq('creator_id', creatorId)
-        .eq('status', 'collecting');
+        .eq('creator_id', creatorId);
+      if (status !== 'collecting') {
+        query = query.eq('status', 'collecting');
+      } else {
+        query = query.eq('status', 'submitted');
+      }
+      const { error } = await query;
       if (error) throw error;
     },
     async discardActiveDraft(creatorId) {
@@ -1505,34 +1727,115 @@ export function createSupabaseTelegramDeps(
       return ideas?.[ideaIndex] ?? null;
     },
     async createJobFromBrief(creator, { briefId, ideaIndex, idea }) {
+      if (!isValidUuid(briefId)) {
+        throw new CreatorValidationError('ID Daily Brief tidak valid.');
+      }
+
+      const fetchExistingBriefJob = async (
+        jobId: string,
+      ): Promise<BriefJobResult | null> => {
+        const { data: existingJob, error: jobErr } = await admin
+          .from('content_jobs')
+          .select('id, title, mode, hook_text')
+          .eq('id', jobId)
+          .eq('creator_id', creator.id)
+          .maybeSingle();
+        if (jobErr) throw jobErr;
+        return (existingJob as unknown as BriefJobResult | null) ?? null;
+      };
+
+      const { data: briefRow, error: briefErr } = await admin
+        .from('daily_briefs')
+        .select('id, selected_index, created_job_id')
+        .eq('id', briefId)
+        .eq('creator_id', creator.id)
+        .maybeSingle();
+
+      if (briefErr) throw briefErr;
+      if (!briefRow) {
+        throw new NotFoundError('Daily Brief tidak ditemukan.');
+      }
+
+      const typedBrief = briefRow as unknown as {
+        id: string;
+        selected_index: number | null;
+        created_job_id: string | null;
+      };
+
+      if (typedBrief.created_job_id) {
+        const existing = await fetchExistingBriefJob(typedBrief.created_job_id);
+        if (existing) return existing;
+      }
+
+      // Atomically claim the brief selection slot so double-taps cannot spawn duplicate jobs.
+      const { data: claimedSlot, error: claimErr } = await admin
+        .from('daily_briefs')
+        .update({ selected_index: ideaIndex })
+        .eq('id', briefId)
+        .eq('creator_id', creator.id)
+        .is('created_job_id', null)
+        .is('selected_index', null)
+        .select('id')
+        .maybeSingle();
+
+      if (claimErr) throw claimErr;
+      if (!claimedSlot) {
+        const { data: latestBrief, error: latestErr } = await admin
+          .from('daily_briefs')
+          .select('created_job_id')
+          .eq('id', briefId)
+          .eq('creator_id', creator.id)
+          .maybeSingle();
+        if (latestErr) throw latestErr;
+        const latestJobId = (latestBrief as { created_job_id?: string | null } | null)
+          ?.created_job_id;
+        if (latestJobId) {
+          const existing = await fetchExistingBriefJob(latestJobId);
+          if (existing) return existing;
+        }
+        throw new CreatorValidationError(
+          'Draft dari Daily Brief ini sedang diproses, tunggu sebentar.',
+        );
+      }
+
       const ctx: AuthContext = {
         actorId: creator.id,
         effectiveCreatorId: creator.id,
         role: 'creator',
         isAdminAssist: false,
       };
-      const job = await createJobAndDraftBlueprint(
-        ctx,
-        {
-          mode: idea.suggested_mode,
-          sourceChannel: 'daily_brief',
-          inputText: `${idea.title}\nHook: ${idea.hook}\nAngle: ${idea.angle}`,
-        },
-        createSupabaseBlueprintDeps(admin, llm),
-      );
+      try {
+        const job = await createJobAndDraftBlueprint(
+          ctx,
+          {
+            mode: idea.suggested_mode,
+            sourceChannel: 'daily_brief',
+            inputText: `${idea.title}\nHook: ${idea.hook}\nAngle: ${idea.angle}`,
+          },
+          createSupabaseBlueprintDeps(admin, llm),
+        );
 
-      await admin
-        .from('daily_briefs')
-        .update({ selected_index: ideaIndex, created_job_id: job.id })
-        .eq('id', briefId)
-        .eq('creator_id', creator.id);
+        await admin
+          .from('daily_briefs')
+          .update({ selected_index: ideaIndex, created_job_id: job.id })
+          .eq('id', briefId)
+          .eq('creator_id', creator.id);
 
-      return {
-        id: job.id,
-        title: job.title,
-        mode: job.mode,
-        hook_text: job.hook_text,
-      };
+        return {
+          id: job.id,
+          title: job.title,
+          mode: job.mode,
+          hook_text: job.hook_text,
+        };
+      } catch (err) {
+        await admin
+          .from('daily_briefs')
+          .update({ selected_index: null })
+          .eq('id', briefId)
+          .eq('creator_id', creator.id)
+          .is('created_job_id', null);
+        throw err;
+      }
     },
     async createJobFromDraft(creator, input) {
       const ctx: AuthContext = {
@@ -1692,57 +1995,82 @@ export function createSupabaseTelegramDeps(
           role: 'creator',
           isAdminAssist: false,
         };
-        await dispatchRenderRun(ctx, jobId, 'full', {
-          appBaseUrl: env.NEXT_PUBLIC_APP_URL,
-          runner: 'github_actions',
-          async fetchOwnedJob() {
-            return {
-              id: jobId,
-              creator_id: creatorId,
-              mode: 'vlog_affiliate',
-              status: 'rendering_video',
-              final_video_path: job.final_video_path,
-            };
-          },
-          async transitionJobToRendering() {
-            return true;
-          },
-          async createRenderRun(runInput) {
-            const { data, error } = await admin
-              .from('render_runs')
-              .insert({
-                job_id: runInput.jobId,
-                creator_id: runInput.creatorId,
-                runner: runInput.runner,
-                render_kind: runInput.renderKind,
-                status: 'queued',
-                estimated_cost_idr: runInput.estimatedCostIdr,
-              })
-              .select('id')
-              .single();
-            if (error || !data) throw error ?? new Error('Gagal membuat render_run.');
-            return data as { id: string };
-          },
-          async markRenderRunFailed(runId, jId, cId, logsExcerpt) {
-            await admin
-              .from('render_runs')
-              .update({
-                status: 'failed',
-                finished_at: new Date().toISOString(),
-                logs_excerpt: logsExcerpt,
-              })
-              .eq('id', runId)
-              .eq('job_id', jId)
-              .eq('creator_id', cId);
-          },
-          async triggerWorkflowDispatch(payload) {
-            await triggerGitHubRenderWorkflow({
-              githubToken: env.GITHUB_TOKEN!,
-              githubRepo: env.GITHUB_REPO!,
-              payload,
-            });
-          },
-        }).catch(() => undefined);
+        try {
+          await dispatchRenderRun(ctx, jobId, 'full', {
+            appBaseUrl: env.NEXT_PUBLIC_APP_URL,
+            runner: 'github_actions',
+            async fetchOwnedJob() {
+              return {
+                id: jobId,
+                creator_id: creatorId,
+                mode: 'vlog_affiliate',
+                status: 'rendering_video',
+                final_video_path: job.final_video_path,
+              };
+            },
+            async transitionJobToRendering() {
+              return true;
+            },
+            async rollbackJobStatus(_jId, _cId, previousStatus) {
+              await admin
+                .from('content_jobs')
+                .update({ status: previousStatus })
+                .eq('id', jobId)
+                .eq('creator_id', creatorId);
+            },
+            async createRenderRun(runInput) {
+              const { data, error } = await admin
+                .from('render_runs')
+                .insert({
+                  job_id: runInput.jobId,
+                  creator_id: runInput.creatorId,
+                  runner: runInput.runner,
+                  render_kind: runInput.renderKind,
+                  status: 'queued',
+                  estimated_cost_idr: runInput.estimatedCostIdr,
+                })
+                .select('id')
+                .single();
+              if (error || !data) throw error ?? new Error('Gagal membuat render_run.');
+              return data as { id: string };
+            },
+            async markRenderRunFailed(runId, jId, cId, logsExcerpt) {
+              await admin
+                .from('render_runs')
+                .update({
+                  status: 'failed',
+                  finished_at: new Date().toISOString(),
+                  logs_excerpt: logsExcerpt,
+                })
+                .eq('id', runId)
+                .eq('job_id', jId)
+                .eq('creator_id', cId);
+            },
+            async triggerWorkflowDispatch(payload) {
+              await triggerGitHubRenderWorkflow({
+                githubToken: env.GITHUB_TOKEN!,
+                githubRepo: env.GITHUB_REPO!,
+                payload,
+              });
+            },
+          });
+        } catch (err) {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Gagal memicu worker render video.';
+          const failurePatch = buildFailurePatch(
+            'rendering_video',
+            'vlog_affiliate',
+            msg,
+          );
+          await admin
+            .from('content_jobs')
+            .update(failurePatch)
+            .eq('id', jobId)
+            .eq('creator_id', creatorId);
+          throw new VlogRenderDispatchError(jobId, job.title, msg);
+        }
       }
 
       return { jobId, title: job.title };

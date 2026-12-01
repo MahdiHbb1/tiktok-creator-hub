@@ -112,4 +112,19 @@ describe('0001_init_schema.sql', () => {
       /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.release_invite_code\s*\(\s*p_code_hash\s+text\s*\)/i,
     );
   });
+
+  it('defines atomic service-role-only append_telegram_draft RPC for concurrent draft accumulation', () => {
+    expect(sql).toMatch(
+      /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.append_telegram_draft\s*\(/i,
+    );
+    expect(sql).toMatch(
+      /INSERT\s+INTO\s+public\.telegram_drafts[\s\S]*ON\s+CONFLICT\s*\(\s*creator_id\s*\)\s*WHERE\s+status\s*=\s*'collecting'\s*DO\s+UPDATE[\s\S]*RETURNING/i,
+    );
+    expect(sql).toMatch(
+      /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.append_telegram_draft\s*\(\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*jsonb\s*\)\s+FROM\s+PUBLIC\s*,\s*anon\s*,\s*authenticated/i,
+    );
+    expect(sql).toMatch(
+      /GRANT\s+EXECUTE\s+ON\s+FUNCTION\s+public\.append_telegram_draft\s*\(\s*uuid\s*,\s*text\s*,\s*text\s*,\s*text\s*,\s*jsonb\s*\)\s+TO\s+service_role/i,
+    );
+  });
 });

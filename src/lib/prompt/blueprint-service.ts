@@ -83,6 +83,8 @@ export interface BlueprintDeps {
   now?: Date;
 }
 
+export type DailyBriefWithId = DailyBrief & { briefId?: string };
+
 export interface BriefDeps {
   fetchCreator: (creatorId: string) => Promise<BlueprintCreatorProfile | null>;
   listAssets: (creatorId: string) => Promise<BlueprintAssetRecord[]>;
@@ -90,26 +92,20 @@ export interface BriefDeps {
   getExistingBrief?: (
     creatorId: string,
     briefDate: string,
-  ) => Promise<DailyBrief | null>;
+  ) => Promise<(DailyBrief & { id?: string; briefId?: string }) | null>;
   saveBrief?: (row: {
     creator_id: string;
     brief_date: string;
     ideas_json: DailyBrief['ideas'];
-  }) => Promise<void>;
+  }) => Promise<{ id?: string; briefId?: string } | void>;
   llm: Pick<LlmAdapter, 'generateDailyBrief' | 'humanizeIndonesianCopy'>;
 }
 
-function defaultAudioModeForCreator(
-  mode: CreatorMode,
-  creatorDefault: AudioMode,
-): AudioMode {
+function defaultAudioModeForCreator(mode: CreatorMode): AudioMode {
   if (mode === 'faceless_ai') {
     return 'edge_tts';
   }
-  if (mode === 'vlog_affiliate') {
-    return 'silent_or_native';
-  }
-  return creatorDefault ?? 'silent_or_native';
+  return 'silent_or_native';
 }
 
 function normalizeCreatorTrends(
@@ -274,7 +270,7 @@ export async function createJobAndDraftBlueprint(
 
   const mode: CreatorMode = input.mode ?? creator.default_mode;
   const audioMode: AudioMode =
-    input.audioMode ?? defaultAudioModeForCreator(mode, creator.default_audio_mode);
+    input.audioMode ?? defaultAudioModeForCreator(mode);
   const sourceChannel = input.sourceChannel ?? 'pwa';
 
   const ownedAssets = filterOwnedAssets(await deps.listAssets(creatorId), creatorId);
@@ -454,7 +450,7 @@ export async function generateDailyBriefForCreator(
   creatorId: string,
   briefDate: string,
   deps: BriefDeps,
-): Promise<DailyBrief> {
+): Promise<DailyBriefWithId> {
   if (!creatorId) {
     throw new CreatorValidationError('creatorId wajib diisi.');
   }
@@ -465,7 +461,9 @@ export async function generateDailyBriefForCreator(
   if (deps.getExistingBrief) {
     const existing = await deps.getExistingBrief(creatorId, briefDate);
     if (existing) {
-      return DailyBriefSchema.parse(existing);
+      const parsed = DailyBriefSchema.parse(existing);
+      const existingId = existing.briefId ?? existing.id;
+      return existingId ? { ...parsed, briefId: existingId } : parsed;
     }
   }
 
@@ -512,15 +510,19 @@ export async function generateDailyBriefForCreator(
 
   const finalBrief = DailyBriefSchema.parse({ ideas: humanizedIdeas });
 
+  let savedBriefId: string | undefined;
   if (deps.saveBrief) {
-    await deps.saveBrief({
+    const saved = await deps.saveBrief({
       creator_id: creatorId,
       brief_date: briefDate,
       ideas_json: finalBrief.ideas,
     });
+    if (saved && typeof saved === 'object') {
+      savedBriefId = saved.briefId ?? saved.id;
+    }
   }
 
-  return finalBrief;
+  return savedBriefId ? { ...finalBrief, briefId: savedBriefId } : finalBrief;
 }
 
 /**

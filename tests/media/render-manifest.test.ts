@@ -1281,4 +1281,44 @@ describe('least-privilege render manifest', () => {
     expect(state.jobs.get(JOB_1)?.status).toBe('failed');
     expect(state.jobs.get(JOB_1)?.last_failed_stage).toBe('rendering_video');
   });
+
+  it('marks post-vlog-upload job failed with last_failed_stage=rendering_video when render dispatch fails while previousStatus is rendering_video', async () => {
+    setSessionCookie(CREATOR_1);
+    const vlogPostUploadJobId = '55555555-5555-4555-8555-555555555595';
+    state.jobs.set(
+      vlogPostUploadJobId,
+      makeJob({
+        id: vlogPostUploadJobId,
+        creator_id: CREATOR_1,
+        mode: 'vlog_affiliate',
+        status: 'rendering_video',
+      }),
+    );
+    state.inputs.push({
+      id: '99999999-2222-4222-8222-000000000095',
+      job_id: vlogPostUploadJobId,
+      creator_id: CREATOR_1,
+      input_type: 'vlog_take',
+      storage_path: `${CREATOR_1}/${vlogPostUploadJobId}/vlog.mp4`,
+      mime_type: 'video/mp4',
+      file_size_bytes: 4096,
+      deleted_at: null,
+      created_at: new Date().toISOString(),
+    });
+
+    mockFetch.mockResolvedValueOnce(new Response('GitHub 502', { status: 502 }));
+
+    const res = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${vlogPostUploadJobId}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ renderKind: 'full' }),
+      }),
+      { params: Promise.resolve({ id: vlogPostUploadJobId }) },
+    );
+
+    expect(res.status).toBe(500);
+    expect(state.jobs.get(vlogPostUploadJobId)?.status).toBe('failed');
+    expect(state.jobs.get(vlogPostUploadJobId)?.last_failed_stage).toBe('rendering_video');
+  });
 });

@@ -19,6 +19,7 @@ import {
   CREATOR_MODE_OPTIONS,
   getAssetTypeLabel,
   MAX_EPHEMERAL_UPLOAD_BYTES,
+  resolveBrowserFileMime,
   uploadJobEphemeralInput,
   type AudioModeValue,
   type CreatorAssetDto,
@@ -38,12 +39,18 @@ const ALLOWED_AUDIO_MIMES = new Set([
   'audio/mp3',
 ]);
 
+const ALLOWED_VIDEO_MIMES = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+]);
+
 export default function NewJobPage() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [assets, setAssets] = useState<CreatorAssetDto[]>([]);
   const [mode, setMode] = useState<CreatorModeValue>('product_promo');
-  const [audioMode, setAudioMode] = useState<AudioModeValue>('edge_tts');
+  const [audioMode, setAudioMode] = useState<AudioModeValue>('silent_or_native');
   const [inputText, setInputText] = useState('');
   const [inputReferenceUrl, setInputReferenceUrl] = useState('');
   const [referenceManualNotes, setReferenceManualNotes] = useState('');
@@ -53,6 +60,8 @@ export default function NewJobPage() {
   // Voice recording / audio upload
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioInputKey, setAudioInputKey] = useState(0);
+  const [productClipFile, setProductClipFile] = useState<File | null>(null);
+  const [productClipInputKey, setProductClipInputKey] = useState(0);
   const [recording, setRecording] = useState(false);
   const [supportsRecording, setSupportsRecording] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -80,8 +89,17 @@ export default function NewJobPage() {
         apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
         apiFetch<{ assets: CreatorAssetDto[] }>('/api/creator/assets'),
       ]);
-      setMode(profileRes.profile.default_mode);
-      setAudioMode(profileRes.profile.default_audio_mode);
+      const p = profileRes.profile;
+      setMode(p.default_mode);
+      setAudioMode(
+        !p.onboarding_completed && p.default_mode === 'product_promo'
+          ? 'silent_or_native'
+          : p.default_mode === 'product_promo'
+            ? p.default_audio_mode === 'edge_tts'
+              ? 'silent_or_native'
+              : p.default_audio_mode
+            : p.default_audio_mode,
+      );
       setAssets(assetsRes.assets ?? []);
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {
@@ -141,7 +159,7 @@ export default function NewJobPage() {
       return;
     }
 
-    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+    const mime = resolveBrowserFileMime(file, 'audio');
     if (!ALLOWED_AUDIO_MIMES.has(mime)) {
       setErrorMsg(
         'Format file suara harus M4A, MP3, OGG, Opus, atau WebM audio.',
@@ -160,6 +178,33 @@ export default function NewJobPage() {
       return;
     }
     setAudioFile(file);
+  };
+
+  const handleProductClipChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    setErrorMsg(null);
+    if (!file) {
+      setProductClipFile(null);
+      return;
+    }
+
+    const mime = resolveBrowserFileMime(file, 'video');
+    if (!ALLOWED_VIDEO_MIMES.has(mime)) {
+      setErrorMsg('Format klip video produk harus MP4, MOV, atau WebM.');
+      setProductClipInputKey((k) => k + 1);
+      return;
+    }
+    if (file.size <= 0) {
+      setErrorMsg('File klip video produk kosong.');
+      setProductClipInputKey((k) => k + 1);
+      return;
+    }
+    if (file.size > MAX_EPHEMERAL_UPLOAD_BYTES) {
+      setErrorMsg('Ukuran klip video produk maksimal 50 MB.');
+      setProductClipInputKey((k) => k + 1);
+      return;
+    }
+    setProductClipFile(file);
   };
 
   const handleToggleRecording = async () => {
@@ -251,38 +296,60 @@ export default function NewJobPage() {
               ? 'creator_voice_note'
               : audioMode;
 
-      const created = await apiFetch<{ job: JobDetailDto }>('/api/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode,
-          audioMode: effectiveAudioMode,
-          sourceChannel: 'pwa',
-          inputText:
-            trimmedText ||
-            (audioFile && !trimmedRef && !trimmedManual && selectedAssetIds.length === 0
-              ? 'Ide konten berdasarkan rekaman suara kreator.'
-              : undefined),
-          inputReferenceUrl: trimmedRef || null,
-          referenceManualNotes: trimmedManual || undefined,
-          selectedAssetIds,
-        }),
-      });
-
+      let created: { job: JobDetailDto };
       if (audioFile) {
+        const form = new FormData();
+        form.append('mode', mode);
+        form.append('audioMode', effectiveAudioMode);
+        form.append('sourceChannel', 'pwa');
+        if (trimmedText) {
+          form.append('inputText', trimmedText);
+        }
+        if (trimmedRef) {
+          form.append('inputReferenceUrl', trimmedRef);
+        }
+        if (trimmedManual) {
+          form.append('referenceManualNotes', trimmedManual);
+        }
+        if (selectedAssetIds.length > 0) {
+          form.append('selectedAssetIds', JSON.stringify(selectedAssetIds));
+        }
+        form.append('voiceNote', audioFile);
+
+        created = await apiFetch<{ job: JobDetailDto }>('/api/jobs', {
+          method: 'POST',
+          body: form,
+        });
+      } else {
+        created = await apiFetch<{ job: JobDetailDto }>('/api/jobs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mode,
+            audioMode: effectiveAudioMode,
+            sourceChannel: 'pwa',
+            inputText: trimmedText || undefined,
+            inputReferenceUrl: trimmedRef || null,
+            referenceManualNotes: trimmedManual || undefined,
+            selectedAssetIds,
+          }),
+        });
+      }
+
+      if (mode === 'product_promo' && productClipFile) {
         try {
           await uploadJobEphemeralInput({
             jobId: created.job.id,
-            inputType: 'voice_note_audio',
-            file: audioFile,
-            allowedMimePrefixes: ['audio/'],
+            inputType: 'product_clip',
+            file: productClipFile,
+            allowedMimePrefixes: ['video/'],
           });
         } catch (uploadErr) {
           setCreatedDraftJobId(created.job.id);
           setErrorMsg(
             uploadErr instanceof Error
-              ? `Naskah dibuat, namun unggah suara gagal: ${uploadErr.message}`
-              : 'Naskah dibuat, namun unggah suara gagal.',
+              ? `Naskah dibuat, namun unggah klip video produk gagal: ${uploadErr.message}`
+              : 'Naskah dibuat, namun unggah klip video produk gagal.',
           );
           return;
         }
@@ -379,7 +446,18 @@ export default function NewJobPage() {
                     name="creator-mode"
                     value={opt.value}
                     checked={checked}
-                    onChange={() => setMode(opt.value)}
+                    onChange={() => {
+                      setMode(opt.value);
+                      if (opt.value === 'faceless_ai') {
+                        setAudioMode('edge_tts');
+                      } else {
+                        setAudioMode('silent_or_native');
+                      }
+                      if (opt.value !== 'product_promo') {
+                        setProductClipFile(null);
+                        setProductClipInputKey((k) => k + 1);
+                      }
+                    }}
                     className="mt-0.5 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">
@@ -558,6 +636,42 @@ export default function NewJobPage() {
             />
           </div>
         </section>
+
+        {mode === 'product_promo' ? (
+          <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="new-product-clip-upload"
+                className="text-sm font-bold text-[#18181B]"
+              >
+                4b. Klip Video Produk (opsional, maks. 50 MB)
+              </label>
+              {productClipFile ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductClipFile(null);
+                    setProductClipInputKey((k) => k + 1);
+                  }}
+                  className="min-h-[44px] rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold text-[#57534E]"
+                >
+                  Hapus Klip ({productClipFile.name})
+                </button>
+              ) : null}
+            </div>
+            <p className="text-xs leading-relaxed text-[#57534E]">
+              Unggah video unboxing, demo pemakaian, atau tekstur produk (MP4, MOV, WebM). Audio klip asli akan dipertahankan jika Anda memilih mode Suara Asli / Tanpa Narasi.
+            </p>
+            <input
+              key={productClipInputKey}
+              id="new-product-clip-upload"
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v"
+              onChange={handleProductClipChange}
+              className="block min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#18181B] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+            />
+          </section>
+        ) : null}
 
         <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
           <div className="flex items-center justify-between gap-2">

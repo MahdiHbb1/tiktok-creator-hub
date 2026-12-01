@@ -20,6 +20,10 @@ const TEST_ENV = {
   CRON_SECRET: 'cron-secret',
   NEXT_PUBLIC_APP_URL: 'https://app.example.test',
   ENABLE_PAID_PROVIDERS: false,
+  GITHUB_TOKEN: 'ghp_test_token',
+  GITHUB_REPO: 'owner/tiktok-hub',
+  CLOUDFLARE_ACCOUNT_ID: 'cf-acc',
+  CLOUDFLARE_API_TOKEN: 'cf-tok',
 };
 
 const CREATOR_1 = '11111111-1111-4111-8111-111111111111';
@@ -140,12 +144,18 @@ interface FakeState {
   scenes: Map<string, SceneRow>;
   inputs: Map<string, InputRow>;
   subtitles: Map<string, Record<string, unknown>>;
+  renderRuns: Map<string, Record<string, unknown>>;
   storageObjects: Map<string, { size: number; contentType: string }>;
+  removedObjects: Array<{ bucket: string; paths: string[] }>;
+  uploadedObjects: Array<{ bucket: string; path: string; contentType: string; size: number }>;
+  failNextInputInsert?: boolean;
   beforeJobUpdate?: () => void;
   auditLogs: Array<Record<string, unknown>>;
 }
 
 let state: FakeState;
+const mockGenerateFreeKeyframe = vi.fn();
+const mockFetch = vi.fn();
 
 function makeJob(overrides: Partial<JobRow> & { id: string; creator_id: string }): JobRow {
   const nowIso = new Date().toISOString();
@@ -343,7 +353,11 @@ function resetState() {
     ]),
     inputs: new Map(),
     subtitles: new Map(),
+    renderRuns: new Map(),
     storageObjects: new Map(),
+    removedObjects: [],
+    uploadedObjects: [],
+    failNextInputInsert: false,
     beforeJobUpdate: undefined,
     auditLogs: [],
   };
@@ -403,7 +417,43 @@ function createFakeAdminClient() {
               error: null,
             };
           },
-          async remove() {
+          async upload(
+            path: string,
+            bytes: Uint8Array,
+            opts?: { contentType?: string },
+          ) {
+            state.uploadedObjects.push({
+              bucket,
+              path,
+              contentType: opts?.contentType ?? 'application/octet-stream',
+              size: bytes.byteLength,
+            });
+            state.storageObjects.set(`${bucket}:${path}`, {
+              size: bytes.byteLength,
+              contentType: opts?.contentType ?? 'application/octet-stream',
+            });
+            return { data: { path }, error: null };
+          },
+          async list(prefix: string) {
+            const prefixWithSlash = prefix.endsWith('/') ? prefix : `${prefix}/`;
+            const items: Array<{ name: string; metadata?: { size?: number } }> = [];
+            for (const [key, val] of state.storageObjects.entries()) {
+              if (!key.startsWith(`${bucket}:`)) continue;
+              const objPath = key.slice(`${bucket}:`.length);
+              if (objPath.startsWith(prefixWithSlash)) {
+                const rest = objPath.slice(prefixWithSlash.length);
+                if (!rest.includes('/')) {
+                  items.push({ name: rest, metadata: { size: val.size } });
+                }
+              }
+            }
+            return { data: items, error: null };
+          },
+          async remove(paths: string[]) {
+            state.removedObjects.push({ bucket, paths });
+            for (const p of paths) {
+              state.storageObjects.delete(`${bucket}:${p}`);
+            }
             return { data: [], error: null };
           },
         };
@@ -727,18 +777,23 @@ function createFakeAdminClient() {
           },
           insert(row: InputRow) {
             const duplicate = state.inputs.has(row.id);
+            const shouldFail = state.failNextInputInsert;
+            state.failNextInputInsert = false;
             const created: InputRow = {
               ...row,
               deleted_at: null,
               created_at: row.created_at ?? new Date().toISOString(),
             };
-            if (!duplicate) {
+            if (!duplicate && !shouldFail) {
               state.inputs.set(created.id, created);
             }
             return {
               select() {
                 return {
                   async single() {
+                    if (shouldFail) {
+                      return { data: null, error: new Error('Simulated DB input insert error') };
+                    }
                     if (duplicate) {
                       return {
                         data: null,
@@ -751,6 +806,13 @@ function createFakeAdminClient() {
                     return { data: { ...created }, error: null };
                   },
                 };
+              },
+              then(resolve: (res: { error: unknown }) => void) {
+                if (shouldFail) {
+                  resolve({ error: new Error('Simulated DB input insert error') });
+                  return;
+                }
+                resolve({ error: null });
               },
             };
           },
@@ -796,6 +858,99 @@ function createFakeAdminClient() {
         };
       }
 
+      if (table === 'render_runs') {
+        return {
+          select() {
+            const filters: Array<{ op: 'eq' | 'is' | 'in'; col: string; val: unknown }> = [];
+            let descOrder = false;
+            let limitN = 50;
+            const chain = {
+              eq(col: string, val: unknown) {
+                filters.push({ op: 'eq', col, val });
+                return chain;
+              },
+              in(col: string, val: unknown[]) {
+                filters.push({ op: 'in', col, val });
+                return chain;
+              },
+              order(_col: string, opts?: { ascending?: boolean }) {
+                descOrder = opts?.ascending === false;
+                return chain;
+              },
+              limit(n: number) {
+                limitN = n;
+                return chain;
+              },
+              async maybeSingle() {
+                let rows = Array.from(state.renderRuns.values()).filter((r) =>
+                  matchesFilters(r, filters),
+                );
+                if (descOrder) {
+                  rows = rows.sort((a, b) =>
+                    String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')),
+                  );
+                }
+                return { data: rows[0] ? { ...rows[0] } : null, error: null };
+              },
+              then(resolve: (res: { data: Record<string, unknown>[]; error: null }) => void) {
+                const rows = Array.from(state.renderRuns.values())
+                  .filter((r) => matchesFilters(r, filters))
+                  .slice(0, limitN);
+                resolve({ data: rows, error: null });
+              },
+            };
+            return chain;
+          },
+          insert(row: Record<string, unknown>) {
+            return {
+              select() {
+                return {
+                  async single() {
+                    const id = String(
+                      row.id ?? `99999999-2222-4222-8222-${String(state.renderRuns.size + 1).padStart(12, '0')}`,
+                    );
+                    const created = {
+                      ...row,
+                      id,
+                      created_at: new Date().toISOString(),
+                    };
+                    state.renderRuns.set(id, created);
+                    return { data: { ...created }, error: null };
+                  },
+                };
+              },
+            };
+          },
+          update(patch: Record<string, unknown>) {
+            const filters: Array<{ op: 'eq' | 'is' | 'in'; col: string; val: unknown }> = [];
+            const chain = {
+              eq(col: string, val: unknown) {
+                filters.push({ op: 'eq', col, val });
+                return chain;
+              },
+              in(col: string, val: unknown[]) {
+                filters.push({ op: 'in', col, val });
+                return chain;
+              },
+              select() {
+                return {
+                  async maybeSingle() {
+                    const match = Array.from(state.renderRuns.values()).find((r) =>
+                      matchesFilters(r, filters),
+                    );
+                    if (!match) return { data: null, error: null };
+                    const updated = { ...match, ...patch };
+                    state.renderRuns.set(String(match.id), updated);
+                    return { data: { ...updated }, error: null };
+                  },
+                };
+              },
+            };
+            return chain;
+          },
+        };
+      }
+
       throw new Error(`Unexpected table: ${table}`);
     },
   };
@@ -809,6 +964,10 @@ vi.mock('@/lib/db/supabase-server', () => ({
   createSupabaseAdminClient: () => createFakeAdminClient(),
 }));
 
+vi.mock('@/lib/adapters/image/free-image-router', () => ({
+  generateFreeKeyframe: (...args: unknown[]) => mockGenerateFreeKeyframe(...args),
+}));
+
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
     models = {
@@ -816,6 +975,12 @@ vi.mock('@google/genai', () => ({
         contents: unknown;
         config?: { responseMimeType?: string };
       }) => {
+        if (Array.isArray(args.contents)) {
+          const first = args.contents[0] as { parts?: Array<{ inlineData?: unknown }> };
+          if (first?.parts?.some((p) => Boolean(p.inlineData))) {
+            return { text: 'Transkrip suara asli: promo serum vitamin c diskon 30 persen' };
+          }
+        }
         if (args.config?.responseMimeType === 'application/json') {
           return {
             text: JSON.stringify({
@@ -892,6 +1057,16 @@ function paramsOf(id: string): { params: Promise<{ id: string }> } {
 describe('job API routes', () => {
   beforeEach(() => {
     resetState();
+    mockGenerateFreeKeyframe.mockReset();
+    mockGenerateFreeKeyframe.mockResolvedValue({
+      bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+      mime: 'image/jpeg',
+      provider: 'pollinations',
+      layoutMode: 'native_9_16',
+    });
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', mockFetch);
   });
 
   it('rejects unauthenticated requests with 401 across all job endpoints', async () => {
@@ -1122,7 +1297,24 @@ describe('job API routes', () => {
     );
     expect(reApprove.status).toBe(409);
 
-    // Gate 1 faceless_ai -> generating_visuals
+    // Gate 1 faceless_ai -> generates ai_image keyframes and transitions to awaiting_visual_approval
+    const facelessSceneId = '88888888-8888-4888-8888-888888888891';
+    state.scenes.set(facelessSceneId, {
+      id: facelessSceneId,
+      job_id: JOB_C1_FACELESS,
+      creator_id: CREATOR_1,
+      scene_index: 0,
+      duration_sec: 4,
+      narration_text: 'Fakta kopi tubruk',
+      on_screen_text: 'Fakta Kopi',
+      visual_type: 'ai_image',
+      visual_prompt: 'steam rising from espresso cup',
+      asset_id: null,
+      job_input_id: null,
+      generated_media_path: null,
+      motion_preset: 'zoom_in',
+      approved: false,
+    });
     const facelessApprove = await approveScriptPost(
       new Request(`https://app.example.test/api/jobs/${JOB_C1_FACELESS}/approve-script`, {
         method: 'POST',
@@ -1132,7 +1324,19 @@ describe('job API routes', () => {
       paramsOf(JOB_C1_FACELESS),
     );
     expect(facelessApprove.status).toBe(200);
-    expect((await facelessApprove.json()).job.status).toBe('generating_visuals');
+    const facelessJson = await facelessApprove.json();
+    expect(facelessJson.job.status).toBe('awaiting_visual_approval');
+    expect(facelessJson.scenes[0].generated_media_path).toBe(
+      `${CREATOR_1}/${JOB_C1_FACELESS}/scene-${facelessSceneId}.jpg`,
+    );
+    expect(facelessJson.scenes[0].generated_media_url).toContain('inputs-ephemeral');
+    expect(mockGenerateFreeKeyframe).toHaveBeenCalledWith(
+      'steam rising from espresso cup',
+      expect.objectContaining({
+        cfAccountId: TEST_ENV.CLOUDFLARE_ACCOUNT_ID,
+        cfApiToken: TEST_ENV.CLOUDFLARE_API_TOKEN,
+      }),
+    );
 
     // Gate 1 vlog_affiliate: script_only -> script_ready
     const vlogJob2Id = '55555555-5555-4555-8555-555555555559';
@@ -1669,5 +1873,282 @@ describe('job API routes', () => {
     );
     expect(racedPatch.status).toBe(409);
     expect(state.jobs.get(JOB_C1_PROMO)?.title).toBe('Judul Kopi');
+  });
+
+  it('handles transient faceless_ai keyframe errors gracefully and attaches signed preview URLs safely in GET /api/jobs/[id]', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+    const jobFailKfId = '55555555-5555-4555-8555-555555555581';
+    const scOkId = '88888888-8888-4888-8888-888888888882';
+    const scFailId = '88888888-8888-4888-8888-888888888883';
+
+    state.jobs.set(
+      jobFailKfId,
+      makeJob({
+        id: jobFailKfId,
+        creator_id: CREATOR_1,
+        mode: 'faceless_ai',
+        audio_mode: 'edge_tts',
+        is_aigc: true,
+        status: 'awaiting_script_approval',
+      }),
+    );
+    state.scenes.set(scOkId, {
+      id: scOkId,
+      job_id: jobFailKfId,
+      creator_id: CREATOR_1,
+      scene_index: 0,
+      duration_sec: 4,
+      narration_text: 'Ok',
+      on_screen_text: 'Ok',
+      visual_type: 'ai_image',
+      visual_prompt: 'prompt ok',
+      asset_id: null,
+      job_input_id: null,
+      generated_media_path: null,
+      motion_preset: 'zoom_in',
+      approved: false,
+    });
+    state.scenes.set(scFailId, {
+      id: scFailId,
+      job_id: jobFailKfId,
+      creator_id: CREATOR_1,
+      scene_index: 1,
+      duration_sec: 4,
+      narration_text: 'Fail',
+      on_screen_text: 'Fail',
+      visual_type: 'ai_image',
+      visual_prompt: 'prompt fail',
+      asset_id: null,
+      job_input_id: null,
+      generated_media_path: null,
+      motion_preset: 'zoom_out',
+      approved: false,
+    });
+
+    mockGenerateFreeKeyframe.mockImplementation(async (prompt: string) => {
+      if (prompt === 'prompt fail') {
+        throw new Error('Pollinations timeout');
+      }
+      return {
+        bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+        mime: 'image/png',
+        provider: 'pollinations',
+        layoutMode: 'native_9_16',
+      };
+    });
+
+    const approveRes = await approveScriptPost(
+      new Request(`https://app.example.test/api/jobs/${jobFailKfId}/approve-script`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({}),
+      }),
+      paramsOf(jobFailKfId),
+    );
+    expect(approveRes.status).toBe(200);
+    const approveJson = await approveRes.json();
+    expect(approveJson.job.status).toBe('awaiting_visual_approval');
+    expect(approveJson.scenes[0].generated_media_path).toBe(
+      `${CREATOR_1}/${jobFailKfId}/scene-${scOkId}.png`,
+    );
+    expect(approveJson.scenes[1].generated_media_path).toBeNull();
+
+    // Tamper scene 1 path to a cross-creator path; GET /api/jobs/[id] must NOT sign it
+    state.scenes.set(scFailId, {
+      ...state.scenes.get(scFailId)!,
+      generated_media_path: `${CREATOR_2}/${jobFailKfId}/stolen.png`,
+    });
+
+    const getRes = await jobGet(
+      new Request(`https://app.example.test/api/jobs/${jobFailKfId}`, {
+        headers: { cookie: c1Cookie },
+      }),
+      paramsOf(jobFailKfId),
+    );
+    expect(getRes.status).toBe(200);
+    const getJson = await getRes.json();
+    expect(getJson.scenes[0].generated_media_url).toContain(
+      `inputs-ephemeral/${CREATOR_1}/${jobFailKfId}/scene-${scOkId}.png`,
+    );
+    expect(getJson.scenes[1].generated_media_url).toBeNull();
+  });
+
+  it('POST /api/jobs/[id]/retry dispatches render_run when resuming rendering_video and rolls back to failed on dispatch error', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+
+    // Seed a failed subtitle_only render_run and final_video_path
+    state.jobs.set(
+      JOB_C1_FAILED,
+      makeJob({
+        id: JOB_C1_FAILED,
+        creator_id: CREATOR_1,
+        mode: 'faceless_ai',
+        audio_mode: 'edge_tts',
+        is_aigc: true,
+        status: 'failed',
+        final_video_path: `${CREATOR_1}/${JOB_C1_FAILED}/prev.mp4`,
+        last_failed_stage: 'rendering_video',
+        error_message: 'Previous render crashed',
+      }),
+    );
+    state.renderRuns.set('77777777-7777-4777-8777-777777777701', {
+      id: '77777777-7777-4777-8777-777777777701',
+      job_id: JOB_C1_FAILED,
+      creator_id: CREATOR_1,
+      runner: 'github_actions',
+      render_kind: 'subtitle_only',
+      status: 'failed',
+      created_at: new Date().toISOString(),
+    });
+
+    // 1. Dispatch failure rolls job back to failed + last_failed_stage: 'rendering_video'
+    mockFetch.mockResolvedValueOnce(new Response('GitHub 502', { status: 502 }));
+    const failRetryRes = await retryPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_FAILED}/retry`, {
+        method: 'POST',
+        headers: { cookie: c1Cookie },
+      }),
+      paramsOf(JOB_C1_FAILED),
+    );
+    expect(failRetryRes.status).toBe(500);
+    expect(state.jobs.get(JOB_C1_FAILED)?.status).toBe('failed');
+    expect(state.jobs.get(JOB_C1_FAILED)?.last_failed_stage).toBe('rendering_video');
+
+    // 2. Successful retry dispatches GitHub workflow with new render_run of same render_kind
+    const okRetryRes = await retryPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_FAILED}/retry`, {
+        method: 'POST',
+        headers: { cookie: c1Cookie },
+      }),
+      paramsOf(JOB_C1_FAILED),
+    );
+    expect(okRetryRes.status).toBe(200);
+    const okJson = await okRetryRes.json();
+    expect(okJson.resumedFromStage).toBe('rendering_video');
+    expect(okJson.job.status).toBe('rendering_video');
+    expect(okJson.renderRunId).toBeTruthy();
+    const dispatchedRun = state.renderRuns.get(okJson.renderRunId);
+    expect(dispatchedRun?.render_kind).toBe('subtitle_only');
+    expect(dispatchedRun?.status).toBe('queued');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(String(mockFetch.mock.calls[1][0])).toContain(
+      '/actions/workflows/render-video.yml/dispatches',
+    );
+  });
+
+  it('POST /api/jobs accepts multipart FormData voice note, transcribes before blueprint, persists audio atomically, and DELETE cleans all storage buckets', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+    const mp3Bytes = new Uint8Array([0x49, 0x44, 0x33, 0x03, 0x00, 0x00]);
+    const form = new FormData();
+    form.append('mode', 'product_promo');
+    form.append('audioMode', 'creator_voice_note');
+    form.append('sourceChannel', 'pwa');
+    form.append('voiceNote', new File([mp3Bytes], 'suara.mp3', { type: '' }));
+
+    const createRes = await jobsPost(
+      new Request('https://app.example.test/api/jobs', {
+        method: 'POST',
+        headers: { cookie: c1Cookie },
+        body: form,
+      }),
+    );
+    expect(createRes.status).toBe(201);
+    const createJson = await createRes.json();
+    const newJobId = createJson.job.id as string;
+    expect(createJson.job.audio_mode).toBe('creator_voice_note');
+    expect(createJson.job.input_text).toContain('Transkrip suara asli');
+    expect(createJson.voiceInput?.input_type).toBe('voice_note_audio');
+
+    const storedInputs = Array.from(state.inputs.values()).filter(
+      (i) => i.job_id === newJobId && i.input_type === 'voice_note_audio',
+    );
+    expect(storedInputs).toHaveLength(1);
+    expect(storedInputs[0].mime_type).toBe('audio/mpeg');
+    expect(storedInputs[0].storage_path).toMatch(
+      new RegExp(`^${CREATOR_1}/${newJobId}/.*\\.mp3$`),
+    );
+
+    // Atomic rollback: if job_inputs insert fails, created job + uploaded audio must be removed
+    state.failNextInputInsert = true;
+    const formFail = new FormData();
+    formFail.append('mode', 'product_promo');
+    formFail.append('audioMode', 'creator_voice_note');
+    formFail.append('voiceNote', new File([mp3Bytes], 'suara2.mp3', { type: 'audio/mpeg' }));
+    const jobCountBeforeFail = state.jobs.size;
+    const failCreate = await jobsPost(
+      new Request('https://app.example.test/api/jobs', {
+        method: 'POST',
+        headers: { cookie: c1Cookie },
+        body: formFail,
+      }),
+    );
+    expect(failCreate.status).toBe(500);
+    expect(state.jobs.size).toBe(jobCountBeforeFail);
+
+    // DELETE /api/jobs/[id] cleans inputs-ephemeral (inputs + generated_media_path) AND renders-public (final + base-*.mp4)
+    const delJobId = '55555555-5555-4555-8555-555555555592';
+    const scenePath = `${CREATOR_1}/${delJobId}/scene-1.jpg`;
+    const finalPath = `${CREATOR_1}/${delJobId}/final123.mp4`;
+    const basePath = `${CREATOR_1}/${delJobId}/base-run1.mp4`;
+    const inputPath = `${CREATOR_1}/${delJobId}/voice.mp3`;
+
+    state.jobs.set(
+      delJobId,
+      makeJob({
+        id: delJobId,
+        creator_id: CREATOR_1,
+        mode: 'faceless_ai',
+        final_video_path: finalPath,
+      }),
+    );
+    state.scenes.set('88888888-8888-4888-8888-888888888892', {
+      id: '88888888-8888-4888-8888-888888888892',
+      job_id: delJobId,
+      creator_id: CREATOR_1,
+      scene_index: 0,
+      duration_sec: 4,
+      narration_text: 'Hi',
+      on_screen_text: 'Hi',
+      visual_type: 'ai_image',
+      visual_prompt: 'p',
+      asset_id: null,
+      job_input_id: null,
+      generated_media_path: scenePath,
+      motion_preset: 'zoom_in',
+      approved: true,
+    });
+    state.inputs.set('99999999-3333-4333-8333-000000000001', {
+      id: '99999999-3333-4333-8333-000000000001',
+      job_id: delJobId,
+      creator_id: CREATOR_1,
+      input_type: 'voice_note_audio',
+      storage_path: inputPath,
+      mime_type: 'audio/mpeg',
+      file_size_bytes: 1200,
+      deleted_at: null,
+      created_at: new Date().toISOString(),
+    });
+    state.storageObjects.set(`inputs-ephemeral:${inputPath}`, { size: 1200, contentType: 'audio/mpeg' });
+    state.storageObjects.set(`inputs-ephemeral:${scenePath}`, { size: 500, contentType: 'image/jpeg' });
+    state.storageObjects.set(`renders-public:${finalPath}`, { size: 5000, contentType: 'video/mp4' });
+    state.storageObjects.set(`renders-public:${basePath}`, { size: 4000, contentType: 'video/mp4' });
+
+    state.removedObjects = [];
+    const delRes = await jobDelete(
+      new Request(`https://app.example.test/api/jobs/${delJobId}`, {
+        method: 'DELETE',
+        headers: { cookie: c1Cookie },
+      }),
+      paramsOf(delJobId),
+    );
+    expect(delRes.status).toBe(200);
+    const removedEphemeral = state.removedObjects
+      .filter((r) => r.bucket === 'inputs-ephemeral')
+      .flatMap((r) => r.paths);
+    const removedRenders = state.removedObjects
+      .filter((r) => r.bucket === 'renders-public')
+      .flatMap((r) => r.paths);
+    expect(removedEphemeral).toEqual(expect.arrayContaining([inputPath, scenePath]));
+    expect(removedRenders).toEqual(expect.arrayContaining([finalPath, basePath]));
   });
 });

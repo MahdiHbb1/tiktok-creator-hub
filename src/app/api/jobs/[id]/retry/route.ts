@@ -14,6 +14,11 @@ import {
   JOB_SAFE_SELECT_COLUMNS,
   resolveRetryTargetStatus,
 } from '@/lib/jobs/state-machine';
+import {
+  createSupabaseRenderDispatchDeps,
+  dispatchRenderRun,
+  type RenderKind,
+} from '@/lib/media/render-dispatch';
 
 export async function POST(
   req: Request,
@@ -33,6 +38,60 @@ export async function POST(
       job.last_failed_stage,
       Boolean(job.title || job.hook_text),
     );
+
+    if (resumedStage === 'rendering_video') {
+      const { data: latestFailedRun, error: runLookupErr } = await admin
+        .from('render_runs')
+        .select('render_kind')
+        .eq('job_id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .eq('status', 'failed')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (runLookupErr) {
+        throw runLookupErr;
+      }
+
+      const rawKind = (latestFailedRun as { render_kind?: string } | null)
+        ?.render_kind;
+      const renderKind: RenderKind =
+        rawKind === 'subtitle_only' && job.final_video_path
+          ? 'subtitle_only'
+          : 'full';
+
+      const { renderRunId } = await dispatchRenderRun(
+        ctx,
+        id,
+        renderKind,
+        createSupabaseRenderDispatchDeps(ctx, admin, env),
+      );
+
+      const updatedJob = await fetchOwnedJobOrThrow(
+        admin,
+        id,
+        ctx.effectiveCreatorId,
+      );
+
+      await recordAssistAudit(admin, ctx, {
+        action: 'content_job.retry',
+        resourceType: 'content_job',
+        resourceId: id,
+        metadata: {
+          resumed_from_stage: resumedStage,
+          render_run_id: renderRunId,
+          render_kind: renderKind,
+          previous_error: job.error_message,
+        },
+      });
+
+      return jsonOk({
+        job: updatedJob,
+        resumedFromStage: resumedStage,
+        renderRunId,
+      });
+    }
 
     const { data: updatedJob, error: updateError } = await admin
       .from('content_jobs')

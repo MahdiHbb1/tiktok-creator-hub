@@ -115,6 +115,7 @@ export interface JobSceneDto {
   asset_id: string | null;
   job_input_id: string | null;
   generated_media_path: string | null;
+  generated_media_url?: string | null;
   motion_preset: MotionPresetValue;
   approved: boolean;
 }
@@ -500,6 +501,52 @@ export async function copyTextToClipboard(text: string): Promise<void> {
   document.body.removeChild(el);
 }
 
+const BROWSER_EXTENSION_MIME_MAP: Record<string, string> = {
+  mp4: 'video/mp4',
+  mov: 'video/quicktime',
+  webm: 'video/webm',
+  m4v: 'video/mp4',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  ogg: 'audio/ogg',
+  opus: 'audio/opus',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+/**
+ * Resolves a browser File MIME type, falling back to extension mapping when mobile/Windows pickers emit `""`.
+ */
+export function resolveBrowserFileMime(
+  file: { type?: string | null; name?: string | null },
+  preferredKind?: 'audio' | 'video' | 'image',
+): string {
+  const normalizedType = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (normalizedType && normalizedType !== 'application/octet-stream') {
+    return normalizedType;
+  }
+
+  const name = (file.name || '').trim().toLowerCase();
+  const lastDot = name.lastIndexOf('.');
+  if (lastDot >= 0 && lastDot < name.length - 1) {
+    const ext = name.slice(lastDot + 1);
+    if (ext === 'webm' && preferredKind === 'audio') {
+      return 'audio/webm';
+    }
+    if (ext === 'mp4' && preferredKind === 'audio') {
+      return 'audio/mp4';
+    }
+    const mapped = BROWSER_EXTENSION_MIME_MAP[ext];
+    if (mapped) {
+      return mapped;
+    }
+  }
+
+  return normalizedType;
+}
+
 export async function uploadJobEphemeralInput(params: {
   jobId: string;
   inputType: EphemeralInputTypeValue;
@@ -507,7 +554,9 @@ export async function uploadJobEphemeralInput(params: {
   allowedMimePrefixes?: readonly string[];
 }): Promise<{ input: JobInputDto; jobStatus: JobStatusValue }> {
   const { jobId, inputType, file, allowedMimePrefixes } = params;
-  const rawMime = (file.type || '').split(';')[0].trim().toLowerCase();
+  const preferredKind =
+    allowedMimePrefixes?.[0] === 'audio/' ? 'audio' : 'video';
+  const rawMime = resolveBrowserFileMime(file, preferredKind);
   if (!rawMime) {
     throw new Error('Tipe file tidak dikenali. Gunakan MP4, MOV, WebM, atau audio M4A/MP3/OGG.');
   }

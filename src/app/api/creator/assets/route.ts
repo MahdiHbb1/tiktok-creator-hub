@@ -4,6 +4,7 @@ import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { assertCreatorStoragePath } from '@/lib/security/upload-guard';
+import { resolveBrowserFileMime } from '@/lib/ui/creator-labels';
 import {
   ASSET_SIGNED_URL_TTL_SEC,
   ASSETS_BUCKET,
@@ -164,12 +165,16 @@ export async function POST(req: Request): Promise<NextResponse> {
 
     const metadata = parseFormMetadata(formData);
     const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+    const resolvedMime = resolveBrowserFileMime(
+      { type: fileEntry.type, name: fileEntry.name },
+      'image',
+    );
 
     const asset = await createCreatorAsset(
       ctx,
       {
         bytes,
-        mime: fileEntry.type || '',
+        mime: resolvedMime,
         assetType: parsedType.data as AssetType,
         label: rawLabel,
         metadata,

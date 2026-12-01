@@ -69,28 +69,33 @@ function extractValidWords(wordsJson: unknown): SubtitleWord[] {
 }
 
 function formatKaraokeText(seg: SubtitleSegment, segStartMs: number, segEndMs: number): string {
+  const cleanText = sanitizeAssText(seg.text);
   const words = extractValidWords(seg.words_json);
   const wordTokens: string[] = [];
+  const cleanWords: string[] = [];
 
   for (const w of words) {
     const cleanWord = sanitizeAssText(w.word);
     if (!cleanWord) {
       continue;
     }
+    cleanWords.push(cleanWord);
     const cs = Math.max(1, Math.round((w.end_ms - w.start_ms) / 10));
     wordTokens.push(`{\\k${cs}}${cleanWord}`);
   }
 
-  if (wordTokens.length > 0) {
+  const normalizedWordsText = cleanWords.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const normalizedSegText = cleanText.replace(/\s+/g, ' ').trim().toLowerCase();
+
+  if (wordTokens.length > 0 && normalizedWordsText === normalizedSegText) {
     return wordTokens.join(' ');
   }
 
-  const cleanText = sanitizeAssText(seg.text);
   if (!cleanText) {
     return '';
   }
 
-  const parts = cleanText.split(' ').filter(Boolean);
+  const parts = cleanText.split(/\s+/).filter(Boolean);
   const totalCs = Math.max(parts.length, Math.round((segEndMs - segStartMs) / 10));
   const perWordCs = Math.max(1, Math.floor(totalCs / parts.length));
   let remainder = Math.max(0, totalCs - perWordCs * parts.length);

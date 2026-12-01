@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   MAX_EPHEMERAL_UPLOAD_BYTES,
+  resolveBrowserFileMime,
   uploadJobEphemeralInput,
   type JobInputDto,
   type JobStatusValue,
@@ -91,7 +92,7 @@ export function VlogTeleprompterPanel({
     setUploadError(null);
     setUploadSuccessMsg(null);
 
-    const normalizedMime = (file.type || '').split(';')[0].trim().toLowerCase();
+    const normalizedMime = resolveBrowserFileMime(file, 'video');
     if (!ALLOWED_VIDEO_MIMES.has(normalizedMime)) {
       setUploadError(
         'Format video harus MP4, MOV, atau WebM. Silakan pilih file video yang sesuai.',

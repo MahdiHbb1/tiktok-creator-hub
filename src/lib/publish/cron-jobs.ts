@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { DailyBrief } from '@/lib/adapters/llm/types';
+import type { DailyBrief, LlmAdapter } from '@/lib/adapters/llm/types';
 import { createGeminiLlmAdapter } from '@/lib/adapters/llm/gemini';
 import type { CreatorMode } from '@/lib/creator/dna-service';
 import type { createSupabaseAdminClient } from '@/lib/db/supabase-server';
@@ -9,6 +9,7 @@ import {
   type BlueprintAssetRecord,
   type BlueprintCreatorProfile,
   type BlueprintTrendRecord,
+  type DailyBriefWithId,
 } from '@/lib/prompt/blueprint-service';
 import {
   escapeTelegramHtml,
@@ -172,6 +173,14 @@ export interface ExpiredRenderRecord {
   creator_id: string;
   final_video_path: string;
   base_video_paths?: string[];
+  generated_media_paths?: string[];
+}
+
+export interface ArchivedSceneMediaRecord {
+  sceneId: string;
+  jobId: string;
+  creatorId: string;
+  storagePath: string;
 }
 
 export interface RetentionDeps {
@@ -181,11 +190,16 @@ export interface RetentionDeps {
   ) => Promise<ExpiredInputRecord[]>;
   listExpiredRenders: (cutoffIso: string) => Promise<ExpiredRenderRecord[]>;
   listBaseRenderPaths?: (jobId: string, creatorId: string) => Promise<string[]>;
+  listSceneMediaPaths?: (jobId: string, creatorId: string) => Promise<string[]>;
+  listArchivedSceneMedia?: (
+    limit: number,
+  ) => Promise<ArchivedSceneMediaRecord[]>;
+  clearSceneMediaPath?: (sceneId: string, creatorId: string) => Promise<void>;
   deleteStorageObject: (bucket: StorageBucket, path: string) => Promise<void>;
   markInputDeleted: (inputId: string, deletedAtIso: string) => Promise<void>;
   markJobArchived: (jobId: string, creatorId: string) => Promise<void>;
   onInvalidPath?: (info: {
-    kind: 'input' | 'render' | 'base_render';
+    kind: 'input' | 'render' | 'base_render' | 'scene_media';
     id: string;
     creatorId: string;
     storagePath: string;
@@ -193,19 +207,16 @@ export interface RetentionDeps {
   }) => void;
 }
 
-function validateJobScopedRenderPath(
+function validateJobScopedCreatorPath(
+  bucket: StorageBucket,
   storagePath: string,
   creatorId: string,
   jobId: string,
 ): string {
-  const safePath = assertCreatorStoragePath(
-    storagePath,
-    creatorId,
-    'renders-public',
-  );
+  const safePath = assertCreatorStoragePath(storagePath, creatorId, bucket);
   const segments = safePath.split('/');
   if (segments.length < 3 || segments[1] !== jobId) {
-    throw new Error('Render path does not match owning jobId');
+    throw new Error(`Storage path in ${bucket} does not match owning jobId`);
   }
   return safePath;
 }
@@ -314,7 +325,8 @@ export async function runRetentionCleanup(
       for (const basePath of candidateBasePaths) {
         let safeBasePath: string;
         try {
-          safeBasePath = validateJobScopedRenderPath(
+          safeBasePath = validateJobScopedCreatorPath(
+            'renders-public',
             basePath,
             job.creator_id,
             job.id,
@@ -332,6 +344,41 @@ export async function runRetentionCleanup(
         await deps.deleteStorageObject('renders-public', safeBasePath);
       }
 
+      const candidateScenePaths = new Set<string>(
+        job.generated_media_paths ?? [],
+      );
+      if (deps.listSceneMediaPaths) {
+        const discoveredScenes = await deps.listSceneMediaPaths(
+          job.id,
+          job.creator_id,
+        );
+        for (const p of discoveredScenes) {
+          candidateScenePaths.add(p);
+        }
+      }
+
+      for (const scenePath of candidateScenePaths) {
+        let safeScenePath: string;
+        try {
+          safeScenePath = validateJobScopedCreatorPath(
+            'inputs-ephemeral',
+            scenePath,
+            job.creator_id,
+            job.id,
+          );
+        } catch (err) {
+          reportInvalidPath(deps, {
+            kind: 'scene_media',
+            id: job.id,
+            creatorId: job.creator_id,
+            storagePath: scenePath,
+            error: err instanceof Error ? err.message : 'invalid scene media path',
+          });
+          continue;
+        }
+        await deps.deleteStorageObject('inputs-ephemeral', safeScenePath);
+      }
+
       await deps.markJobArchived(job.id, job.creator_id);
       deletedRenders += 1;
     } catch (err) {
@@ -339,6 +386,41 @@ export async function runRetentionCleanup(
         `Failed to archive expired render ${job.id}:`,
         err instanceof Error ? err.message : 'unknown error',
       );
+    }
+  }
+
+  if (deps.listArchivedSceneMedia) {
+    const archivedScenes =
+      await deps.listArchivedSceneMedia(RETENTION_BATCH_SIZE);
+    for (const item of archivedScenes) {
+      let safeScenePath: string;
+      try {
+        safeScenePath = validateJobScopedCreatorPath(
+          'inputs-ephemeral',
+          item.storagePath,
+          item.creatorId,
+          item.jobId,
+        );
+      } catch (err) {
+        reportInvalidPath(deps, {
+          kind: 'scene_media',
+          id: item.sceneId,
+          creatorId: item.creatorId,
+          storagePath: item.storagePath,
+          error: err instanceof Error ? err.message : 'invalid scene media path',
+        });
+        continue;
+      }
+
+      try {
+        await deps.deleteStorageObject('inputs-ephemeral', safeScenePath);
+        await deps.clearSceneMediaPath?.(item.sceneId, item.creatorId);
+      } catch (err) {
+        console.warn(
+          `Failed to cleanup archived scene media ${item.sceneId}:`,
+          err instanceof Error ? err.message : 'unknown error',
+        );
+      }
     }
   }
 
@@ -361,11 +443,11 @@ export interface DailyBriefCronDeps {
   generateBrief: (
     creator: DailyBriefCronCreator,
     briefDate: string,
-  ) => Promise<DailyBrief>;
+  ) => Promise<DailyBriefWithId>;
   sendBriefNotification?: (
     creator: DailyBriefCronCreator,
     briefDate: string,
-    brief: DailyBrief,
+    brief: DailyBriefWithId,
   ) => Promise<void>;
   markBriefSent: (
     creatorId: string,
@@ -396,6 +478,28 @@ export function formatLocalDateForTimezone(
       day: '2-digit',
     }).format(now);
   }
+}
+
+function truncateTelegramButtonLabel(value: string, maxLen: number): string {
+  const clean = value.trim();
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
+export function buildDailyBriefInlineKeyboard(
+  briefId: string,
+  brief: DailyBrief,
+): {
+  inline_keyboard: Array<Array<{ text: string; callback_data: string }>>;
+} {
+  return {
+    inline_keyboard: brief.ideas.map((idea, idx) => [
+      {
+        text: `✨ Ide ${idx + 1}: ${truncateTelegramButtonLabel(idea.title, 32)}`,
+        callback_data: `brief:${briefId}:${idx}`,
+      },
+    ]),
+  };
 }
 
 export function formatDailyBriefTelegramText(
@@ -858,6 +962,68 @@ export function createSupabaseRetentionDeps(
       }
       return Array.from(paths);
     },
+    async listSceneMediaPaths(jobId, creatorId) {
+      const { data, error } = await admin
+        .from('job_scenes')
+        .select('generated_media_path')
+        .eq('job_id', jobId)
+        .eq('creator_id', creatorId)
+        .not('generated_media_path', 'is', null);
+      if (error) throw error;
+      return ((data ?? []) as Array<{ generated_media_path: string | null }>)
+        .map((row) => row.generated_media_path)
+        .filter((p): p is string => typeof p === 'string' && p.length > 0);
+    },
+    async listArchivedSceneMedia(limit) {
+      const { data: sceneRows, error: sceneErr } = await admin
+        .from('job_scenes')
+        .select('id, job_id, creator_id, generated_media_path')
+        .not('generated_media_path', 'is', null)
+        .limit(limit);
+      if (sceneErr) throw sceneErr;
+      const rows = (sceneRows ?? []) as Array<{
+        id: string;
+        job_id: string;
+        creator_id: string;
+        generated_media_path: string | null;
+      }>;
+      if (rows.length === 0) return [];
+
+      const jobIds = Array.from(new Set(rows.map((r) => r.job_id)));
+      const { data: jobs, error: jobErr } = await admin
+        .from('content_jobs')
+        .select('id, creator_id, status')
+        .in('id', jobIds)
+        .eq('status', 'archived');
+      if (jobErr) throw jobErr;
+
+      const archivedKeys = new Set(
+        ((jobs ?? []) as Array<{ id: string; creator_id: string }>).map(
+          (j) => `${j.creator_id}:${j.id}`,
+        ),
+      );
+      return rows
+        .filter(
+          (r) =>
+            typeof r.generated_media_path === 'string' &&
+            r.generated_media_path.length > 0 &&
+            archivedKeys.has(`${r.creator_id}:${r.job_id}`),
+        )
+        .map((r) => ({
+          sceneId: r.id,
+          jobId: r.job_id,
+          creatorId: r.creator_id,
+          storagePath: r.generated_media_path!,
+        }));
+    },
+    async clearSceneMediaPath(sceneId, creatorId) {
+      const { error } = await admin
+        .from('job_scenes')
+        .update({ generated_media_path: null })
+        .eq('id', sceneId)
+        .eq('creator_id', creatorId);
+      if (error) throw error;
+    },
     async deleteStorageObject(bucket, path) {
       const { error } = await admin.storage.from(bucket).remove([path]);
       if (error) throw error;
@@ -880,6 +1046,13 @@ export function createSupabaseRetentionDeps(
         .eq('id', jobId)
         .eq('creator_id', creatorId);
       if (error) throw error;
+
+      const { error: clearErr } = await admin
+        .from('job_scenes')
+        .update({ generated_media_path: null })
+        .eq('job_id', jobId)
+        .eq('creator_id', creatorId);
+      if (clearErr) throw clearErr;
     },
   };
 }
@@ -890,8 +1063,11 @@ export function createSupabaseRetentionDeps(
 export function createSupabaseDailyBriefCronDeps(
   admin: ReturnType<typeof createSupabaseAdminClient>,
   env: AppEnv,
+  opts?: {
+    llm?: Pick<LlmAdapter, 'generateDailyBrief' | 'humanizeIndonesianCopy'>;
+  },
 ): DailyBriefCronDeps {
-  const llm = createGeminiLlmAdapter(env.GEMINI_API_KEY);
+  const llm = opts?.llm ?? createGeminiLlmAdapter(env.GEMINI_API_KEY);
 
   return {
     async listCreators() {
@@ -947,20 +1123,28 @@ export function createSupabaseDailyBriefCronDeps(
         async getExistingBrief(creatorId, dateStr) {
           const { data, error } = await admin
             .from('daily_briefs')
-            .select('ideas_json')
+            .select('id, ideas_json')
             .eq('creator_id', creatorId)
             .eq('brief_date', dateStr)
             .maybeSingle();
           if (error) throw error;
-          const ideas = (data as { ideas_json?: DailyBrief['ideas'] } | null)
-            ?.ideas_json;
-          return ideas ? { ideas } : null;
+          const row = data as {
+            id?: string;
+            ideas_json?: DailyBrief['ideas'];
+          } | null;
+          const ideas = row?.ideas_json;
+          return Array.isArray(ideas) && ideas.length === 3
+            ? { id: row?.id, ideas }
+            : null;
         },
         async saveBrief(row) {
-          const { error } = await admin
+          const { data, error } = await admin
             .from('daily_briefs')
-            .upsert(row, { onConflict: 'creator_id,brief_date' });
+            .upsert(row, { onConflict: 'creator_id,brief_date' })
+            .select('id')
+            .single();
           if (error) throw error;
+          return data ? { id: String((data as { id: string }).id) } : undefined;
         },
       });
     },
@@ -973,10 +1157,14 @@ export function createSupabaseDailyBriefCronDeps(
         briefDate,
         brief,
       );
+      const replyMarkup = brief.briefId
+        ? buildDailyBriefInlineKeyboard(brief.briefId, brief)
+        : undefined;
       await sendTelegramBotMessage(
         env.TELEGRAM_BOT_TOKEN,
         creator.telegram_user_id,
         text,
+        replyMarkup,
       );
     },
     async markBriefSent(creatorId, briefDate, sentAtIso) {

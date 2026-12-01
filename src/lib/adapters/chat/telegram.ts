@@ -22,10 +22,12 @@ import type { AppEnv } from '@/lib/env';
 import {
   assertValidJobTransition,
   buildFailurePatch,
+  extensionForEphemeralMime,
   INPUTS_EPHEMERAL_BUCKET,
   InvalidJobTransitionError,
 } from '@/lib/jobs/state-machine';
 import {
+  assertJobScopedStoragePath,
   dispatchRenderRun,
   triggerGitHubRenderWorkflow,
 } from '@/lib/media/render-dispatch';
@@ -33,7 +35,10 @@ import {
   createJobAndDraftBlueprint,
   createSupabaseBlueprintDeps,
 } from '@/lib/prompt/blueprint-service';
-import { formatDailyBriefTelegramText } from '@/lib/publish/cron-jobs';
+import {
+  buildDailyBriefInlineKeyboard,
+  formatDailyBriefTelegramText,
+} from '@/lib/publish/cron-jobs';
 import {
   createSupabasePublishDeps,
   escapeTelegramHtml,
@@ -46,10 +51,7 @@ import {
   createPostgresRateLimitStore,
   type RateLimitDecision,
 } from '@/lib/security/rate-limit';
-import {
-  assertCreatorStoragePath,
-  validateUploadFile,
-} from '@/lib/security/upload-guard';
+import { validateUploadFile } from '@/lib/security/upload-guard';
 import type {
   ActiveDraftPatch,
   ActiveDraftState,
@@ -172,6 +174,15 @@ export interface TelegramDeps {
   saveCreatorAssetFromTelegram?: (
     creatorId: string,
     input: { bytes: Uint8Array; mimeType: string; label: string },
+  ) => Promise<{ id: string }>;
+  saveJobEphemeralInputFromTelegram?: (
+    creatorId: string,
+    jobId: string,
+    input: {
+      inputType: 'voice_note_audio' | 'product_clip';
+      bytes: Uint8Array;
+      mimeType: string;
+    },
   ) => Promise<{ id: string }>;
   attachVlogToJob?: (
     creatorId: string,
@@ -622,14 +633,8 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       input.briefDate,
       input.brief,
     );
-    const inline_keyboard = input.brief.ideas.map((idea, idx) => [
-      {
-        text: `✨ Ide ${idx + 1}: ${truncateLabel(idea.title, 32)}`,
-        callback_data: `brief:${input.briefId}:${idx}`,
-      },
-    ]);
     await deps.botApi.sendMessage(input.telegramUserId, text, {
-      reply_markup: { inline_keyboard },
+      reply_markup: buildDailyBriefInlineKeyboard(input.briefId, input.brief),
     });
   }
 
@@ -763,7 +768,7 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       ? await deps.findOpenAwaitingFootageJob(creatorId)
       : null;
 
-    const targetJobId = awaitingJob?.id ?? 'upload';
+    const targetJobId = awaitingJob?.id ?? 'new';
     const magicUrl = deps.issueJobMagicUrl
       ? await deps.issueJobMagicUrl(creatorId, targetJobId)
       : '';
@@ -1118,6 +1123,46 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
         voiceNote,
       });
 
+      if (voiceNote && deps.saveJobEphemeralInputFromTelegram) {
+        try {
+          await deps.saveJobEphemeralInputFromTelegram(creator.id, job.id, {
+            inputType: 'voice_note_audio',
+            bytes: voiceNote.bytes,
+            mimeType: voiceNote.mimeType,
+          });
+        } catch {
+          // Non-blocking fallback if voice file persistence fails.
+        }
+      }
+
+      if (deps.saveJobEphemeralInputFromTelegram && deps.botApi.downloadFile) {
+        const videos = draft.media_items.filter(
+          (m) =>
+            m.type === 'video' &&
+            (!m.fileSize || m.fileSize <= MAX_TELEGRAM_DOWNLOAD_BYTES),
+        );
+        for (const vid of videos) {
+          try {
+            const downloaded = await deps.botApi.downloadFile(vid.fileId);
+            if (downloaded.bytes.byteLength > MAX_TELEGRAM_DOWNLOAD_BYTES) {
+              continue;
+            }
+            await deps.saveJobEphemeralInputFromTelegram(creator.id, job.id, {
+              inputType: 'product_clip',
+              bytes: downloaded.bytes,
+              mimeType: resolveDownloadedMime(
+                downloaded.mimeType,
+                vid.mimeType,
+                'video/',
+                'video/mp4',
+              ),
+            });
+          } catch {
+            // Continue with job creation if one video clip download fails.
+          }
+        }
+      }
+
       await finalizeDraftSubmission(creator.id, draft, claimedAtomically);
 
       const magicUrl = await deps.issueJobMagicUrl(creator.id, job.id);
@@ -1463,17 +1508,6 @@ function isUniqueConstraintError(err: unknown): boolean {
   return false;
 }
 
-function extensionForInputMime(mime: string): string {
-  switch (mime) {
-    case 'video/quicktime':
-      return 'mov';
-    case 'video/webm':
-      return 'webm';
-    default:
-      return 'mp4';
-  }
-}
-
 /**
  * Issues a 15-minute single-use magic-link URL for a creator job, persisting `jti` in `magic_link_nonces`.
  */
@@ -1523,6 +1557,58 @@ export function createSupabaseTelegramDeps(
       .maybeSingle();
     if (error) throw error;
     return (data as unknown as ActiveDraftState | null) ?? null;
+  }
+
+  async function storeTelegramJobEphemeralInput(params: {
+    creatorId: string;
+    jobId: string;
+    inputType: 'voice_note_audio' | 'product_clip' | 'vlog_take';
+    bytes: Uint8Array;
+    mimeType: string;
+  }): Promise<{ id: string; storagePath: string }> {
+    const { creatorId, jobId, inputType, bytes, mimeType } = params;
+    const validation = validateUploadFile({
+      bytes,
+      declaredMime: mimeType,
+      bucket: INPUTS_EPHEMERAL_BUCKET,
+      source: 'telegram',
+    });
+    if (!validation.ok) {
+      throw new Error(validation.messageId);
+    }
+
+    const inputId = randomUUID();
+    const ext = extensionForEphemeralMime(validation.detectedMime);
+    const storagePath = assertJobScopedStoragePath(
+      `${creatorId}/${jobId}/${inputId}.${ext}`,
+      creatorId,
+      jobId,
+      INPUTS_EPHEMERAL_BUCKET,
+    );
+
+    const { error: uploadErr } = await admin.storage
+      .from(INPUTS_EPHEMERAL_BUCKET)
+      .upload(storagePath, bytes, {
+        contentType: validation.detectedMime,
+        upsert: false,
+      });
+    if (uploadErr) throw uploadErr;
+
+    const { error: inputInsertErr } = await admin.from('job_inputs').insert({
+      id: inputId,
+      job_id: jobId,
+      creator_id: creatorId,
+      input_type: inputType,
+      storage_path: storagePath,
+      mime_type: validation.detectedMime,
+      file_size_bytes: bytes.byteLength,
+    });
+    if (inputInsertErr) {
+      await admin.storage.from(INPUTS_EPHEMERAL_BUCKET).remove([storagePath]);
+      throw inputInsertErr;
+    }
+
+    return { id: inputId, storagePath };
   }
 
   return {
@@ -1915,6 +2001,19 @@ export function createSupabaseTelegramDeps(
       );
       return { id: asset.id };
     },
+    async saveJobEphemeralInputFromTelegram(creatorId, jobId, input) {
+      if (!isValidUuid(jobId)) {
+        throw new Error('ID job tidak valid.');
+      }
+      const { id } = await storeTelegramJobEphemeralInput({
+        creatorId,
+        jobId,
+        inputType: input.inputType,
+        bytes: input.bytes,
+        mimeType: input.mimeType,
+      });
+      return { id };
+    },
     async attachVlogToJob(creatorId, jobId, input) {
       if (!isValidUuid(jobId)) {
         throw new Error('ID job vlog tidak valid.');
@@ -1940,47 +2039,15 @@ export function createSupabaseTelegramDeps(
         throw new Error('Job vlog tidak siap menerima video.');
       }
 
-      const validation = validateUploadFile({
-        bytes: input.bytes,
-        declaredMime: input.mimeType,
-        bucket: INPUTS_EPHEMERAL_BUCKET,
-        source: 'telegram',
-      });
-      if (!validation.ok) {
-        throw new Error(validation.messageId);
-      }
-
-      const inputId = randomUUID();
-      const ext = extensionForInputMime(validation.detectedMime);
-      const storagePath = assertCreatorStoragePath(
-        `${creatorId}/${jobId}/${inputId}.${ext}`,
-        creatorId,
-        INPUTS_EPHEMERAL_BUCKET,
-      );
-
-      const { error: uploadErr } = await admin.storage
-        .from(INPUTS_EPHEMERAL_BUCKET)
-        .upload(storagePath, input.bytes, {
-          contentType: validation.detectedMime,
-          upsert: false,
-        });
-      if (uploadErr) throw uploadErr;
-
       assertValidJobTransition('awaiting_footage', 'rendering_video', 'vlog_affiliate');
 
-      const { error: inputInsertErr } = await admin.from('job_inputs').insert({
-        id: inputId,
-        job_id: jobId,
-        creator_id: creatorId,
-        input_type: 'vlog_take',
-        storage_path: storagePath,
-        mime_type: validation.detectedMime,
-        file_size_bytes: input.bytes.byteLength,
+      const { id: inputId, storagePath } = await storeTelegramJobEphemeralInput({
+        creatorId,
+        jobId,
+        inputType: 'vlog_take',
+        bytes: input.bytes,
+        mimeType: input.mimeType,
       });
-      if (inputInsertErr) {
-        await admin.storage.from(INPUTS_EPHEMERAL_BUCKET).remove([storagePath]);
-        throw inputInsertErr;
-      }
 
       const { data: updatedJob, error: updateErr } = await admin
         .from('content_jobs')

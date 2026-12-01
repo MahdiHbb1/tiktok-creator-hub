@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  createSupabaseDailyBriefCronDeps,
   createSupabaseRetentionDeps,
   formatDailyBriefTelegramText,
   runDailyBriefCron,
@@ -485,5 +486,218 @@ describe('schedule reminders & cron auth', () => {
       'in-failed-8d',
       'in-archived-8d',
     ]);
+  });
+
+  it('ignores empty [] ideas_json in getExistingBrief and sends Telegram Daily Brief inline keyboard buttons with briefId', async () => {
+    let storedBriefRow: {
+      id: string;
+      creator_id: string;
+      brief_date: string;
+      ideas_json: unknown[];
+    } | null = {
+      id: 'brief-empty-1',
+      creator_id: 'c1',
+      brief_date: '2026-12-01',
+      ideas_json: [], // empty placeholder row must NOT satisfy getExistingBrief
+    };
+
+    const telegramCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.includes('api.telegram.org')) {
+          telegramCalls.push({
+            url,
+            body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>,
+          });
+          return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), {
+            status: 200,
+          });
+        }
+        throw new Error(`Unexpected fetch URL: ${url}`);
+      });
+
+    const fakeAdmin = {
+      from(table: string) {
+        if (table === 'daily_briefs') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                async maybeSingle() {
+                  return { data: storedBriefRow ? { ...storedBriefRow } : null, error: null };
+                },
+              };
+            },
+            upsert(row: { creator_id: string; brief_date: string; ideas_json: unknown[] }) {
+              storedBriefRow = {
+                id: 'brief-uuid-999',
+                creator_id: row.creator_id,
+                brief_date: row.brief_date,
+                ideas_json: row.ideas_json,
+              };
+              return {
+                select() {
+                  return {
+                    async single() {
+                      return { data: { id: 'brief-uuid-999' }, error: null };
+                    },
+                  };
+                },
+                then(resolve: (val: { error: null }) => void) {
+                  resolve({ error: null });
+                },
+              };
+            },
+          };
+        }
+        if (table === 'creator_assets' || table === 'trend_notes') {
+          return {
+            select() {
+              return {
+                eq() { return this; },
+                gt() { return this; },
+                or() { return Promise.resolve({ data: [], error: null }); },
+                then(resolve: (val: { data: unknown[]; error: null }) => void) {
+                  resolve({ data: [], error: null });
+                },
+              };
+            },
+          };
+        }
+        return {};
+      },
+    };
+
+    try {
+      const validIdeas = [
+        {
+          title: 'Ide Satu',
+          suggested_mode: 'product_promo' as const,
+          hook: 'Hook 1',
+          angle: 'Angle 1',
+          sound_note: 'Sound 1',
+        },
+        {
+          title: 'Ide Dua',
+          suggested_mode: 'vlog_affiliate' as const,
+          hook: 'Hook 2',
+          angle: 'Angle 2',
+          sound_note: 'Sound 2',
+        },
+        {
+          title: 'Ide Tiga',
+          suggested_mode: 'faceless_ai' as const,
+          hook: 'Hook 3',
+          angle: 'Angle 3',
+          sound_note: 'Sound 3',
+        },
+      ];
+      const generateDailyBrief = vi.fn().mockResolvedValue({ ideas: validIdeas });
+
+      const cronDeps = createSupabaseDailyBriefCronDeps(
+        fakeAdmin as never,
+        {
+          NEXT_PUBLIC_SUPABASE_URL: 'https://demo.supabase.co',
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: 'anon-key',
+          SUPABASE_SERVICE_ROLE_KEY: 'service-key',
+          GEMINI_API_KEY: 'gem-key',
+          APP_SIGNING_SECRET: 's'.repeat(32),
+          TOKEN_ENCRYPTION_KEY: 'b'.repeat(64),
+          RENDER_CALLBACK_SECRET: 'r'.repeat(32),
+          TELEGRAM_BOT_TOKEN: 'bot-tok-123',
+          TELEGRAM_WEBHOOK_SECRET: 'wh-sec',
+          CRON_SECRET: 'cron-sec',
+          NEXT_PUBLIC_APP_URL: 'https://app.example.test',
+          ENABLE_PAID_PROVIDERS: false,
+        },
+        {
+          llm: {
+            generateDailyBrief,
+            humanizeIndonesianCopy: async (t: string) => t,
+          },
+        },
+      );
+
+      const creator = {
+        id: 'c1',
+        display_name: 'Sari',
+        telegram_user_id: 777123,
+        timezone: 'Asia/Jakarta',
+        default_mode: 'product_promo' as const,
+        default_audio_mode: 'silent_or_native' as const,
+        dna_markdown: '',
+      };
+
+      // Because storedBriefRow.ideas_json is [], getExistingBrief must return null and regenerate 3 ideas + briefId
+      const generatedBrief = await cronDeps.generateBrief(creator, '2026-12-01');
+      expect(generateDailyBrief).toHaveBeenCalledTimes(1);
+      expect(generatedBrief.briefId).toBe('brief-uuid-999');
+
+      await cronDeps.sendBriefNotification!(creator, '2026-12-01', generatedBrief);
+
+      expect(telegramCalls).toHaveLength(1);
+      const markup = telegramCalls[0].body.reply_markup as {
+        inline_keyboard?: Array<Array<{ callback_data?: string; text?: string }>>;
+      };
+      expect(markup?.inline_keyboard).toHaveLength(3);
+      expect(markup?.inline_keyboard?.[0]?.[0]?.callback_data).toBe('brief:brief-uuid-999:0');
+      expect(markup?.inline_keyboard?.[1]?.[0]?.callback_data).toBe('brief:brief-uuid-999:1');
+      expect(markup?.inline_keyboard?.[2]?.[0]?.callback_data).toBe('brief:brief-uuid-999:2');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('cleans up job_scenes.generated_media_path for expired/archived renders with assertCreatorStoragePath validation', async () => {
+    const deleteObj = vi.fn().mockResolvedValue(undefined);
+    const markJobArchived = vi.fn().mockResolvedValue(undefined);
+    const clearSceneMediaPath = vi.fn().mockResolvedValue(undefined);
+    const onInvalidPath = vi.fn();
+    const now = new Date('2026-12-15T00:00:00Z');
+
+    const res = await runRetentionCleanup(now, {
+      listExpiredInputs: async () => [],
+      listExpiredRenders: async () => [
+        {
+          id: 'j1',
+          creator_id: 'c1',
+          final_video_path: 'c1/j1/final-abc.mp4',
+        },
+      ],
+      listSceneMediaPaths: async () => [
+        'c1/j1/scene-s1.jpg',
+        'c2/j1/scene-hijack.jpg', // wrong creator - must be rejected!
+      ],
+      listArchivedSceneMedia: async () => [
+        {
+          sceneId: 's-arch-1',
+          jobId: 'j-arch',
+          creatorId: 'c1',
+          storagePath: 'c1/j-arch/scene-arch.png',
+        },
+        {
+          sceneId: 's-arch-bad',
+          jobId: 'j-arch',
+          creatorId: 'c1',
+          storagePath: 'c2/j-arch/evil.png',
+        },
+      ],
+      clearSceneMediaPath,
+      deleteStorageObject: deleteObj,
+      markInputDeleted: async () => undefined,
+      markJobArchived,
+      onInvalidPath,
+    } as never);
+
+    expect(res).toEqual({ deletedInputs: 0, deletedRenders: 1 });
+    expect(deleteObj).toHaveBeenCalledWith('renders-public', 'c1/j1/final-abc.mp4');
+    expect(deleteObj).toHaveBeenCalledWith('inputs-ephemeral', 'c1/j1/scene-s1.jpg');
+    expect(deleteObj).toHaveBeenCalledWith('inputs-ephemeral', 'c1/j-arch/scene-arch.png');
+    expect(deleteObj).not.toHaveBeenCalledWith('inputs-ephemeral', 'c2/j1/scene-hijack.jpg');
+    expect(deleteObj).not.toHaveBeenCalledWith('inputs-ephemeral', 'c2/j-arch/evil.png');
+    expect(clearSceneMediaPath).toHaveBeenCalledWith('s-arch-1', 'c1');
+    expect(onInvalidPath).toHaveBeenCalledTimes(2);
   });
 });

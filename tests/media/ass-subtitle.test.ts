@@ -70,4 +70,49 @@ describe('ass-subtitle', () => {
     expect(ass).toContain('{\\k');
     expect(ass).not.toContain('{enak}');
   });
+
+  it('ignores stale words_json when seg.text has been edited and renders the new text words', () => {
+    const ass = buildTikTokAssSubtitle([
+      {
+        segment_index: 0,
+        start_ms: 0,
+        end_ms: 2000,
+        text: 'Promo baru spesial hari ini',
+        words_json: [
+          { word: 'Teks', start_ms: 0, end_ms: 900 },
+          { word: 'lama', start_ms: 900, end_ms: 2000 },
+        ],
+      },
+    ]);
+
+    const dialogue = ass
+      .split('\n')
+      .find((line) => line.startsWith('Dialogue:'));
+    expect(dialogue).toBeDefined();
+    expect(dialogue).toContain('Promo');
+    expect(dialogue).toContain('baru');
+    expect(dialogue).toContain('spesial');
+    expect(dialogue).toContain('hari');
+    expect(dialogue).toContain('ini');
+    expect(dialogue).not.toContain('Teks');
+    expect(dialogue).not.toContain('lama');
+    expect(dialogue).toContain('{\\k40}Promo');
+  });
+
+  it('preserves word-level karaoke timings when words_json matches seg.text after whitespace/case normalization', () => {
+    const ass = buildTikTokAssSubtitle([
+      {
+        segment_index: 0,
+        start_ms: 0,
+        end_ms: 1200,
+        text: 'Kopi   Mantap',
+        words_json: [
+          { word: 'kopi', start_ms: 0, end_ms: 300 },
+          { word: 'mantap', start_ms: 300, end_ms: 1200 },
+        ],
+      },
+    ]);
+
+    expect(ass).toContain('{\\k30}kopi {\\k90}mantap');
+  });
 });

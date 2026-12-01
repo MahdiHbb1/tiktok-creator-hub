@@ -94,6 +94,7 @@ interface FakeState {
   jobs: Map<string, JobRow>;
   scenes: Map<string, SceneRow>;
   uploads: Array<{ bucket: string; path: string; bytes: Uint8Array; contentType: string }>;
+  removed: Array<{ bucket: string; paths: string[] }>;
   auditLogs: Array<Record<string, unknown>>;
 }
 
@@ -269,6 +270,7 @@ function resetState() {
       ],
     ]),
     uploads: [],
+    removed: [],
     auditLogs: [],
   };
 }
@@ -302,6 +304,10 @@ function createFakeAdmin() {
               contentType: opts.contentType,
             });
             return { data: { path }, error: null };
+          },
+          async remove(paths: string[]) {
+            state.removed.push({ bucket, paths });
+            return { data: [], error: null };
           },
         };
       },
@@ -640,5 +646,39 @@ describe('/api/jobs/[id]/scenes/[sceneId]', () => {
     expect(state.auditLogs).toHaveLength(1);
     expect(state.auditLogs[0].action).toBe('job_scene.regenerate');
     expect(state.auditLogs[0].resource_id).toBe(SCENE_AI);
+  });
+
+  it('removes previous generated_media_path from inputs-ephemeral when regeneration changes extension', async () => {
+    setSessionCookie(CREATOR_1);
+    const prevPath = `${CREATOR_1}/${JOB_FACELESS}/scene-${SCENE_AI}.jpg`;
+    state.scenes.set(SCENE_AI, {
+      ...state.scenes.get(SCENE_AI)!,
+      generated_media_path: prevPath,
+    });
+
+    mockGenerateFreeKeyframe.mockResolvedValueOnce({
+      bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      mime: 'image/png',
+      provider: 'cloudflare_flux',
+      layoutMode: 'blur_backdrop',
+    });
+
+    const regenRes = await POST(
+      new Request(`https://app.example.test/api/jobs/${JOB_FACELESS}/scenes/${SCENE_AI}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ visual_prompt: 'cozy coffee shop' }),
+      }),
+      { params: Promise.resolve({ id: JOB_FACELESS, sceneId: SCENE_AI }) },
+    );
+
+    expect(regenRes.status).toBe(200);
+    const json = await regenRes.json();
+    expect(json.scene.generated_media_path).toBe(
+      `${CREATOR_1}/${JOB_FACELESS}/scene-${SCENE_AI}.png`,
+    );
+    expect(state.removed).toEqual([
+      { bucket: 'inputs-ephemeral', paths: [prevPath] },
+    ]);
   });
 });

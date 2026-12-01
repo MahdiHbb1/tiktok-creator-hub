@@ -101,7 +101,9 @@ export function VideoPreviewAndSubtitleEditor({
   const handleSubtitleTextChange = (segmentIndex: number, text: string) => {
     setEditedSubtitles((prev) =>
       prev.map((seg) =>
-        seg.segment_index === segmentIndex ? { ...seg, text } : seg,
+        seg.segment_index === segmentIndex
+          ? { ...seg, text, words_json: [] }
+          : seg,
       ),
     );
   };

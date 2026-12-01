@@ -506,4 +506,94 @@ describe('blueprint-service', () => {
     expect(brief.ideas[0].hook.length).toBeLessThanOrEqual(300);
     expect(brief.ideas[0].angle.length).toBeLessThanOrEqual(500);
   });
+
+  it('defaults product_promo audio_mode to silent_or_native even when new creator row has Postgres default edge_tts, and returns briefId from generateDailyBriefForCreator', async () => {
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Promo Tumbler',
+      hook_text: 'Anti bocor!',
+      voiceover_script: '',
+      talking_points: [],
+      caption_text: 'Cek keranjang!',
+      hashtags: ['#tumbler'],
+      sound_note: 'Trending TikTok',
+      product_link_note: 'Etalase 1',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: '',
+          on_screen_text: 'Anti Bocor',
+          visual_type: 'locked_product_photo',
+          visual_prompt: 'Tumbler',
+          motion_preset: 'zoom_in',
+        },
+      ],
+    });
+
+    const promoJobDefault = await createJobAndDraftBlueprint(
+      { actorId: 'c-new', effectiveCreatorId: 'c-new', role: 'creator', isAdminAssist: false },
+      { mode: 'product_promo', inputText: 'Promo tumbler' },
+      {
+        fetchCreator: async () => ({
+          id: 'c-new',
+          dna_markdown: 'Santai',
+          default_mode: 'product_promo',
+          default_audio_mode: 'edge_tts', // Postgres default on new accounts
+        }),
+        listAssets: async () => [],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+    expect(promoJobDefault.audio_mode).toBe('silent_or_native');
+
+    const promoJobExplicit = await createJobAndDraftBlueprint(
+      { actorId: 'c-new', effectiveCreatorId: 'c-new', role: 'creator', isAdminAssist: false },
+      { mode: 'product_promo', audioMode: 'edge_tts', inputText: 'Promo tumbler TTS' },
+      {
+        fetchCreator: async () => ({
+          id: 'c-new',
+          dna_markdown: 'Santai',
+          default_mode: 'product_promo',
+          default_audio_mode: 'edge_tts',
+        }),
+        listAssets: async () => [],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+    expect(promoJobExplicit.audio_mode).toBe('edge_tts');
+
+    const brief = await generateDailyBriefForCreator('c-new', '2026-12-01', {
+      fetchCreator: async () => ({
+        id: 'c-new',
+        dna_markdown: 'Santai',
+        default_mode: 'product_promo',
+        default_audio_mode: 'edge_tts',
+      }),
+      listAssets: async () => [],
+      listTrends: async () => [],
+      saveBrief: async () => ({ id: 'brief-uuid-1' }),
+      llm: {
+        generateDailyBrief: async () => ({
+          ideas: [
+            { title: 'A', hook: 'H1', angle: 'A1', suggested_mode: 'product_promo', sound_note: 'S1' },
+            { title: 'B', hook: 'H2', angle: 'A2', suggested_mode: 'vlog_affiliate', sound_note: 'S2' },
+            { title: 'C', hook: 'H3', angle: 'A3', suggested_mode: 'faceless_ai', sound_note: 'S3' },
+          ],
+        }),
+        humanizeIndonesianCopy: async (t: string) => t,
+      } as never,
+    });
+
+    expect((brief as { briefId?: string }).briefId).toBe('brief-uuid-1');
+  });
 });

@@ -132,6 +132,132 @@ function assertAllowedWorkerEndpointUrl(rawUrl: string, label: string): string {
   return parsed.toString();
 }
 
+function detectMimeExtension(mimeRaw: string | null | undefined): string | null {
+  if (!mimeRaw) return null;
+  const mime = mimeRaw.split(';')[0].trim().toLowerCase();
+  switch (mime) {
+    case 'image/png':
+      return 'png';
+    case 'image/jpeg':
+    case 'image/jpg':
+      return 'jpg';
+    case 'image/webp':
+      return 'webp';
+    case 'audio/ogg':
+      return 'ogg';
+    case 'audio/opus':
+      return 'opus';
+    case 'audio/mpeg':
+    case 'audio/mp3':
+      return 'mp3';
+    case 'audio/mp4':
+    case 'audio/m4a':
+    case 'audio/x-m4a':
+      return 'm4a';
+    case 'audio/webm':
+    case 'video/webm':
+      return 'webm';
+    case 'video/quicktime':
+      return 'mov';
+    case 'video/mp4':
+      return 'mp4';
+    default:
+      return null;
+  }
+}
+
+function detectAssetExtension(
+  bytes: Buffer,
+  contentTypeHeader: string | null,
+  declaredMime?: string | null,
+  fallbackExt = 'bin',
+): string {
+  const mimeHint =
+    detectMimeExtension(contentTypeHeader) ?? detectMimeExtension(declaredMime);
+  const normalizedDeclared = (declaredMime ?? contentTypeHeader ?? '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  // Check magic bytes first to avoid mislabeling files via generic headers
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return 'png';
+  }
+  if (
+    bytes.length >= 3 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff
+  ) {
+    return 'jpg';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'webp';
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x4f &&
+    bytes[1] === 0x67 &&
+    bytes[2] === 0x67 &&
+    bytes[3] === 0x53
+  ) {
+    return mimeHint === 'opus' ? 'opus' : 'ogg';
+  }
+  if (
+    bytes.length >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return 'webm';
+  }
+  if (
+    (bytes.length >= 3 &&
+      bytes[0] === 0x49 &&
+      bytes[1] === 0x44 &&
+      bytes[2] === 0x33) ||
+    (bytes.length >= 2 &&
+      bytes[0] === 0xff &&
+      (bytes[1] === 0xfb || bytes[1] === 0xf3 || bytes[1] === 0xf2))
+  ) {
+    return 'mp3';
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    if (mimeHint === 'm4a' || normalizedDeclared.startsWith('audio/')) {
+      return 'm4a';
+    }
+    if (mimeHint === 'mov') {
+      return 'mov';
+    }
+    return 'mp4';
+  }
+
+  return mimeHint ?? fallbackExt;
+}
+
 async function downloadSignedFile(
   url: string,
   destPath: string,
@@ -143,6 +269,29 @@ async function downloadSignedFile(
   }
   const buf = Buffer.from(await res.arrayBuffer());
   writeFileSync(destPath, buf);
+}
+
+async function downloadSignedAssetWithDetectedExt(
+  url: string,
+  destDir: string,
+  baseName: string,
+  fetchFn: typeof fetch,
+  opts: { declaredMime?: string | null; fallbackExt: string },
+): Promise<string> {
+  const res = await fetchFn(url, { method: 'GET' });
+  if (!res.ok) {
+    throw new Error(`Failed to download signed asset (${res.status})`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  const ext = detectAssetExtension(
+    buf,
+    res.headers.get('content-type'),
+    opts.declaredMime,
+    opts.fallbackExt,
+  );
+  const destPath = path.join(destDir, `${baseName}.${ext}`);
+  writeFileSync(destPath, buf);
+  return destPath;
 }
 
 async function uploadToSignedUrl(
@@ -207,6 +356,64 @@ async function probeVideoMeta(
   }
 }
 
+function sanitizeSubtitleSegments(raw: unknown): SubtitleSegment[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const valid: SubtitleSegment[] = [];
+  for (const entry of raw) {
+    if (valid.length >= 2000) break;
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Partial<SubtitleSegment>;
+    if (typeof item.text !== 'string') continue;
+
+    const cleanText = item.text.trim().slice(0, 1000);
+    if (!cleanText) continue;
+
+    const rawStart = Number(item.start_ms);
+    const rawEnd = Number(item.end_ms);
+    const startMs = Number.isFinite(rawStart)
+      ? Math.max(0, Math.round(rawStart))
+      : 0;
+    const endMs = Number.isFinite(rawEnd)
+      ? Math.max(startMs, Math.round(rawEnd))
+      : startMs;
+
+    const wordsRaw = Array.isArray(item.words_json) ? item.words_json : [];
+    const wordsJson: WordTiming[] = [];
+    for (const wEntry of wordsRaw) {
+      if (wordsJson.length >= 200) break;
+      if (!wEntry || typeof wEntry !== 'object') continue;
+      const wObj = wEntry as Partial<WordTiming>;
+      if (typeof wObj.word !== 'string') continue;
+      const cleanWord = wObj.word.trim().slice(0, 120);
+      if (!cleanWord) continue;
+      const wRawStart = Number(wObj.start_ms);
+      const wRawEnd = Number(wObj.end_ms);
+      const wStart = Number.isFinite(wRawStart)
+        ? Math.max(0, Math.round(wRawStart))
+        : startMs;
+      const wEnd = Number.isFinite(wRawEnd)
+        ? Math.max(wStart, Math.round(wRawEnd))
+        : wStart;
+      wordsJson.push({
+        word: cleanWord,
+        start_ms: wStart,
+        end_ms: wEnd,
+      });
+    }
+
+    valid.push({
+      segment_index: valid.length,
+      start_ms: startMs,
+      end_ms: endMs,
+      text: cleanText,
+      words_json: wordsJson,
+    });
+  }
+  return valid;
+}
+
 async function runFasterWhisperSubtitles(
   mediaPath: string,
   workDir: string,
@@ -223,17 +430,7 @@ async function runFasterWhisperSubtitles(
       return [];
     }
     const raw = JSON.parse(readFileSync(outJsonPath, 'utf8')) as unknown;
-    if (!Array.isArray(raw)) {
-      return [];
-    }
-    return raw.filter(
-      (item): item is SubtitleSegment =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof (item as SubtitleSegment).text === 'string' &&
-        typeof (item as SubtitleSegment).start_ms === 'number' &&
-        typeof (item as SubtitleSegment).end_ms === 'number',
-    );
+    return sanitizeSubtitleSegments(raw);
   } catch {
     return [];
   }
@@ -398,7 +595,9 @@ export async function executeRenderJob(
 
     const finalPath = path.join(workDir, 'final.mp4');
     const basePath = path.join(workDir, 'base.mp4');
-    let finalSubtitles: SubtitleSegment[] = manifest.subtitles ?? [];
+    let finalSubtitles: SubtitleSegment[] = sanitizeSubtitleSegments(
+      manifest.subtitles ?? [],
+    );
 
     if (manifest.renderKind === 'subtitle_only') {
       if (!manifest.baseVideoDownloadUrl) {
@@ -424,8 +623,13 @@ export async function executeRenderJob(
       if (!vlogInput) {
         throw new Error('Missing vlog_take input in manifest');
       }
-      const vlogPath = path.join(workDir, 'vlog-input.mp4');
-      await downloadSignedFile(vlogInput.downloadUrl, vlogPath, fetchFn);
+      const vlogPath = await downloadSignedAssetWithDetectedExt(
+        vlogInput.downloadUrl,
+        workDir,
+        'vlog-input',
+        fetchFn,
+        { declaredMime: vlogInput.mime_type, fallbackExt: 'mp4' },
+      );
 
       const meta = await probeVideoMeta(vlogPath, execFn);
       let silenceStderr = '';
@@ -501,8 +705,13 @@ export async function executeRenderJob(
             motionPreset: 'static_card',
           });
         } else if (scene.visual_type === 'user_clip') {
-          const clipPath = path.join(workDir, `scene-${i}.mp4`);
-          await downloadSignedFile(scene.downloadUrl!, clipPath, fetchFn);
+          const clipPath = await downloadSignedAssetWithDetectedExt(
+            scene.downloadUrl!,
+            workDir,
+            `scene-${i}`,
+            fetchFn,
+            { fallbackExt: 'mp4' },
+          );
           const clipMeta = await probeVideoMeta(clipPath, execFn);
           sceneInputs.push({
             path: clipPath,
@@ -512,8 +721,13 @@ export async function executeRenderJob(
             hasAudio: clipMeta.hasAudio,
           });
         } else {
-          const imgPath = path.join(workDir, `scene-${i}.img`);
-          await downloadSignedFile(scene.downloadUrl!, imgPath, fetchFn);
+          const imgPath = await downloadSignedAssetWithDetectedExt(
+            scene.downloadUrl!,
+            workDir,
+            `scene-${i}`,
+            fetchFn,
+            { fallbackExt: 'jpg' },
+          );
           const imgMeta = await probeVideoMeta(imgPath, execFn);
           const isNonVerticalSquare =
             imgMeta.width > 0 &&
@@ -583,8 +797,13 @@ export async function executeRenderJob(
           (i) => i.input_type === 'voice_note_audio',
         );
         if (voiceInput) {
-          audioPath = path.join(workDir, 'voice-note.audio');
-          await downloadSignedFile(voiceInput.downloadUrl, audioPath, fetchFn);
+          audioPath = await downloadSignedAssetWithDetectedExt(
+            voiceInput.downloadUrl,
+            workDir,
+            'voice-note',
+            fetchFn,
+            { declaredMime: voiceInput.mime_type, fallbackExt: 'm4a' },
+          );
           if (finalSubtitles.length === 0) {
             const whisperSubs = await runFasterWhisperSubtitles(
               audioPath,
@@ -601,6 +820,7 @@ export async function executeRenderJob(
       if (finalSubtitles.length === 0) {
         finalSubtitles = buildFallbackSceneSubtitles(manifest.scenes);
       }
+      finalSubtitles = sanitizeSubtitleSegments(finalSubtitles);
 
       await execFn(
         'ffmpeg',
@@ -638,6 +858,7 @@ export async function executeRenderJob(
         ? finalMeta.durationSec
         : Math.max(1, Number(totalSceneDuration.toFixed(2)) || 1);
 
+    finalSubtitles = sanitizeSubtitleSegments(finalSubtitles);
     await postSignedCallback(
       callbackUrl,
       {

@@ -13,7 +13,12 @@ import { SceneStoryboardPanel } from '@/components/jobs/SceneStoryboardPanel';
 import { VideoPreviewAndSubtitleEditor } from '@/components/jobs/VideoPreviewAndSubtitleEditor';
 import NewJobPage from '@/app/jobs/new/page';
 import JobStudioPage from '@/app/jobs/[id]/page';
-import { notifyAssistStateChanged } from '@/lib/ui/creator-labels';
+import AssetsPage from '@/app/assets/page';
+import OnboardingPage from '@/app/onboarding/page';
+import {
+  notifyAssistStateChanged,
+  resolveBrowserFileMime,
+} from '@/lib/ui/creator-labels';
 
 const mockRouter = {
   refresh: vi.fn(),
@@ -687,8 +692,9 @@ describe('Job Studio UI guards', () => {
     ).toBeDisabled();
   });
 
-  it('halts navigation and shows error with draft link on NewJobPage when voice-note upload fails after job creation', async () => {
+  it('submits FormData to POST /api/jobs when voice note is attached and halts navigation with draft link when optional product_clip upload fails', async () => {
     const createdJobId = '33333333-3333-4333-8333-333333333333';
+    const jobPostBodies: unknown[] = [];
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -723,6 +729,7 @@ describe('Job Studio UI guards', () => {
         return new Response(JSON.stringify({ assets: [] }), { status: 200 });
       }
       if (url === '/api/jobs' && init?.method === 'POST') {
+        jobPostBodies.push(init.body);
         return new Response(
           JSON.stringify({
             job: {
@@ -758,7 +765,7 @@ describe('Job Studio UI guards', () => {
       }
       if (url === `/api/jobs/${createdJobId}/inputs`) {
         return new Response(
-          JSON.stringify({ error: 'Gagal membuat signed URL audio.' }),
+          JSON.stringify({ error: 'Gagal membuat signed URL klip produk.' }),
           { status: 500 },
         );
       }
@@ -780,16 +787,270 @@ describe('Job Studio UI guards', () => {
     });
     fireEvent.change(audioInput, { target: { files: [audioFile] } });
 
+    const clipInput = screen.getByLabelText(
+      /Klip Video Produk/i,
+    ) as HTMLInputElement;
+    const clipFile = new File(['clip-bytes'], 'produk.mp4', {
+      type: 'video/mp4',
+    });
+    fireEvent.change(clipInput, { target: { files: [clipFile] } });
+
     fireEvent.click(
       screen.getByRole('button', { name: /Buat Draf Naskah & Storyboard/i }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      /unggah suara gagal/i,
+      /klip video produk gagal/i,
     );
+    expect(jobPostBodies).toHaveLength(1);
+    expect(jobPostBodies[0]).toBeInstanceOf(FormData);
+    expect((jobPostBodies[0] as FormData).get('voiceNote')).toBeInstanceOf(File);
     expect(mockRouter.push).not.toHaveBeenCalled();
 
     const draftLink = screen.getByRole('link', { name: /Buka Draft Konten/i });
     expect(draftLink).toHaveAttribute('href', `/jobs/${createdJobId}`);
+  });
+
+  it('clears stale words_json when subtitle text is edited in VideoPreviewAndSubtitleEditor', () => {
+    const onSaveSubtitles = vi.fn();
+
+    render(
+      <VideoPreviewAndSubtitleEditor
+        isAdminAssist={false}
+        isAigc={false}
+        videoUrl="https://pub/v.mp4"
+        caption="Caption"
+        hashtags={[]}
+        soundNote=""
+        productNote=""
+        subtitles={[
+          {
+            id: 'sub-1',
+            segment_index: 0,
+            start_ms: 0,
+            end_ms: 2000,
+            text: 'Teks lama',
+            words_json: [
+              { word: 'Teks', start_ms: 0, end_ms: 900 },
+              { word: 'lama', start_ms: 900, end_ms: 2000 },
+            ],
+          },
+        ]}
+        onSaveSubtitles={onSaveSubtitles}
+        onPublish={vi.fn()}
+      />,
+    );
+
+    const subInput = screen.getByDisplayValue('Teks lama');
+    fireEvent.change(subInput, { target: { value: 'Teks baru setelah edit' } });
+    fireEvent.click(screen.getByRole('button', { name: /Re-render Subtitle/i }));
+
+    expect(onSaveSubtitles).toHaveBeenCalledWith([
+      expect.objectContaining({
+        segment_index: 0,
+        start_ms: 0,
+        end_ms: 2000,
+        text: 'Teks baru setelah edit',
+        words_json: [],
+      }),
+    ]);
+  });
+
+  it('falls back to file extension mapping when file.type is empty string on mobile/Windows pickers', async () => {
+    expect(
+      resolveBrowserFileMime(new File(['x'], 'rekaman.mov', { type: '' }), 'video'),
+    ).toBe('video/quicktime');
+    expect(
+      resolveBrowserFileMime(new File(['x'], 'suara.m4a', { type: '' }), 'audio'),
+    ).toBe('audio/mp4');
+    expect(
+      resolveBrowserFileMime(new File(['x'], 'suara.opus', { type: '' }), 'audio'),
+    ).toBe('audio/opus');
+    expect(
+      resolveBrowserFileMime(new File(['x'], 'foto.webp', { type: '' }), 'image'),
+    ).toBe('image/webp');
+    expect(
+      resolveBrowserFileMime(new File(['x'], 'catatan.webm', { type: '' }), 'audio'),
+    ).toBe('audio/webm');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === `/api/jobs/${mockJobId}/inputs`) {
+        return new Response(
+          JSON.stringify({
+            uploadUrl: 'https://storage.test/upload-mov',
+            token: 'tok',
+            storagePath: `c1/${mockJobId}/in-1.mov`,
+            inputId: '22222222-2222-4222-8222-222222222223',
+            input: {
+              id: '22222222-2222-4222-8222-222222222223',
+              job_id: mockJobId,
+              creator_id: 'c1',
+              input_type: 'vlog_take',
+              storage_path: `c1/${mockJobId}/in-1.mov`,
+              mime_type: 'video/quicktime',
+              file_size_bytes: 12,
+              deleted_at: null,
+              created_at: '2026-12-01T00:00:00Z',
+            },
+            jobStatus: 'rendering_video',
+          }),
+          { status: 201 },
+        );
+      }
+      if (url === 'https://storage.test/upload-mov') {
+        return new Response(null, { status: 200 });
+      }
+      if (url === '/api/creator/assets') {
+        return new Response(
+          JSON.stringify({
+            assets: [],
+            asset: {
+              id: 'a-new',
+              creator_id: 'c1',
+              asset_type: 'product_photo',
+              label: 'Botol Kaca',
+              storage_path: 'c1/product_photo/a-new.jpg',
+              metadata: {},
+              created_at: '2026-12-01T00:00:00Z',
+              signedUrl: null,
+              signedUrlExpiresInSec: 600,
+            },
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const onUploadSuccess = vi.fn();
+    render(
+      <VlogTeleprompterPanel
+        jobId={mockJobId}
+        talkingPoints={['Poin 1']}
+        onUploadSuccess={onUploadSuccess}
+      />,
+    );
+    const vlogInput = screen.getByLabelText(/Unggah Video Vlog/i) as HTMLInputElement;
+    fireEvent.change(vlogInput, {
+      target: { files: [new File(['mov-bytes'], 'iphone-clip.MOV', { type: '' })] },
+    });
+    await waitFor(() => {
+      expect(onUploadSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    cleanup();
+
+    render(<AssetsPage />);
+    const labelInput = await screen.findByLabelText(/Nama \/ Label Aset/i);
+    fireEvent.change(labelInput, { target: { value: 'Botol Kaca' } });
+    const assetFileInput = screen.getByLabelText(/Pilih File Gambar/i) as HTMLInputElement;
+    fireEvent.change(assetFileInput, {
+      target: { files: [new File(['jpg-bytes'], 'produk.JPG', { type: '' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Simpan Aset ke Galeri/i }));
+
+    await waitFor(() => {
+      const postAssetCall = fetchSpy.mock.calls.find(
+        ([u, init]) => u === '/api/creator/assets' && init?.method === 'POST',
+      );
+      expect(postAssetCall).toBeDefined();
+    });
+  });
+
+  it('defaults audio mode to silent_or_native for product_promo on OnboardingPage and NewJobPage for new accounts', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/creator/profile') {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              id: 'c-new',
+              display_name: 'Kreator Baru',
+              role: 'creator',
+              allow_admin_assist: false,
+              onboarding_completed: false,
+              default_mode: 'product_promo',
+              default_audio_mode: 'edge_tts', // Postgres default before onboarding
+              telegram_user_id: null,
+              telegram_linked: false,
+              buffer_connected: false,
+              buffer_channel_id: null,
+              default_publish_mode: 'notify_me',
+              daily_brief_time: '07:00',
+              timezone: 'Asia/Jakarta',
+              dna_markdown: '',
+              voice_id: 'id-ID-GadisNeural',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+            assist: { isAdminAssist: false },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === '/api/creator/assets') {
+        return new Response(JSON.stringify({ assets: [] }), { status: 200 });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    render(<NewJobPage />);
+    const silentRadioNew = (await screen.findByLabelText(
+      /Tanpa Suara \/ Suara Asli/i,
+    )) as HTMLInputElement;
+    expect(silentRadioNew.checked).toBe(true);
+
+    // Switching to faceless_ai then back to product_promo resets audioMode to silent_or_native
+    fireEvent.click(screen.getByLabelText(/Video AI Faceless/i));
+    fireEvent.click(screen.getByLabelText(/Promo Produk/i));
+    expect(
+      (screen.getByLabelText(/Tanpa Suara \/ Suara Asli/i) as HTMLInputElement).checked,
+    ).toBe(true);
+
+    cleanup();
+
+    render(<OnboardingPage />);
+    const nextBtn = await screen.findByRole('button', { name: /Lanjut ke Langkah 2/i });
+    fireEvent.click(nextBtn);
+    const silentRadioOnboard = (await screen.findByLabelText(
+      /Tanpa Suara \/ Suara Asli/i,
+    )) as HTMLInputElement;
+    expect(silentRadioOnboard.checked).toBe(true);
+  });
+
+  it('renders generated_media_url preview image for faceless_ai ai_image scenes in SceneStoryboardPanel', () => {
+    render(
+      <SceneStoryboardPanel
+        jobId={mockJobId}
+        mode="faceless_ai"
+        jobStatus="awaiting_visual_approval"
+        scenes={[
+          {
+            id: 'scene-ai-1',
+            job_id: mockJobId,
+            creator_id: 'c1',
+            scene_index: 0,
+            duration_sec: 4,
+            narration_text: 'Narasi',
+            on_screen_text: 'Judul Adegan',
+            visual_type: 'ai_image',
+            visual_prompt: 'warm coffee steam',
+            asset_id: null,
+            job_input_id: null,
+            generated_media_path: 'c1/j1/scene-ai-1.jpg',
+            generated_media_url: 'https://storage.example.test/inputs-ephemeral/c1/j1/scene-ai-1.jpg?exp=600',
+            motion_preset: 'zoom_in',
+            approved: false,
+          },
+        ]}
+      />,
+    );
+
+    const previewImg = screen.getByRole('img', { name: /Pratinjau Gambar AI Adegan 1/i });
+    expect(previewImg).toHaveAttribute(
+      'src',
+      'https://storage.example.test/inputs-ephemeral/c1/j1/scene-ai-1.jpg?exp=600',
+    );
   });
 });

@@ -4,16 +4,21 @@ import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { AudioModeSchema } from '@/lib/adapters/llm/types';
+import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
 import {
   CreatorValidationError,
   jsonOk,
   recordAssistAudit,
 } from '@/lib/creator/dna-service';
 import {
+  assertJobEphemeralStoragePath,
   assertValidJobTransition,
+  attachSignedScenePreviewUrls,
+  extensionForEphemeralMime,
   extractJobIdParam,
   fetchOwnedJobOrThrow,
   handleJobApiError,
+  INPUTS_EPHEMERAL_BUCKET,
   InvalidJobTransitionError,
   JOB_SAFE_SELECT_COLUMNS,
   JOB_SCENE_SELECT_COLUMNS,
@@ -357,30 +362,136 @@ export async function POST(
       updatedJob = finalizedJob;
     } else {
       assertValidJobTransition(job.status, 'generating_visuals', 'faceless_ai');
-      nextStatus = 'generating_visuals';
-      updatePatch.status = nextStatus;
+      assertValidJobTransition(
+        'generating_visuals',
+        'awaiting_visual_approval',
+        'faceless_ai',
+      );
 
-      const { data, error: updateError } = await admin
+      // Atomically claim generating_visuals before creating/uploading scene keyframes.
+      const { data: claimedJob, error: claimError } = await admin
         .from('content_jobs')
-        .update(updatePatch)
+        .update({ ...updatePatch, status: 'generating_visuals' })
         .eq('id', id)
         .eq('creator_id', ctx.effectiveCreatorId)
         .eq('status', 'awaiting_script_approval')
         .select(JOB_SAFE_SELECT_COLUMNS)
         .maybeSingle();
 
-      if (updateError) {
-        throw updateError;
+      if (claimError) {
+        throw claimError;
       }
-      if (!data) {
+      if (!claimedJob) {
         throw new InvalidJobTransitionError(
           'Status job sudah berubah sebelum persetujuan disimpan.',
         );
       }
-      updatedJob = data;
+
+      try {
+        const { data: existingScenes, error: scenesErr } = await admin
+          .from('job_scenes')
+          .select(JOB_SCENE_SELECT_COLUMNS)
+          .eq('job_id', id)
+          .eq('creator_id', ctx.effectiveCreatorId)
+          .order('scene_index', { ascending: true });
+        if (scenesErr) throw scenesErr;
+
+        const fetchedScenes = (existingScenes ?? []) as JobSceneRow[];
+        const aiScenes = fetchedScenes.filter(
+          (scene) =>
+            scene.visual_type === 'ai_image' &&
+            scene.visual_prompt.trim().length > 0,
+        );
+
+        const settled = await Promise.allSettled(
+          aiScenes.map(async (scene) => {
+            const generated = await generateFreeKeyframe(
+              scene.visual_prompt.trim(),
+              {
+                cfAccountId: env.CLOUDFLARE_ACCOUNT_ID,
+                cfApiToken: env.CLOUDFLARE_API_TOKEN,
+                env,
+              },
+            );
+            const ext = extensionForEphemeralMime(generated.mime);
+            const storagePath = assertJobEphemeralStoragePath(
+              `${ctx.effectiveCreatorId}/${id}/scene-${scene.id}.${ext}`,
+              ctx,
+              id,
+            );
+            const { error: uploadError } = await admin.storage
+              .from(INPUTS_EPHEMERAL_BUCKET)
+              .upload(storagePath, generated.bytes, {
+                contentType: generated.mime,
+                upsert: true,
+              });
+            if (uploadError) {
+              throw uploadError;
+            }
+            return { sceneId: scene.id, storagePath };
+          }),
+        );
+
+        const generatedPathByScene = new Map<string, string>();
+        for (const result of settled) {
+          if (result.status !== 'fulfilled') {
+            continue;
+          }
+          const { sceneId, storagePath } = result.value;
+          const { error: sceneUpdateErr } = await admin
+            .from('job_scenes')
+            .update({ generated_media_path: storagePath })
+            .eq('id', sceneId)
+            .eq('job_id', id)
+            .eq('creator_id', ctx.effectiveCreatorId);
+          if (sceneUpdateErr) {
+            throw sceneUpdateErr;
+          }
+          generatedPathByScene.set(sceneId, storagePath);
+        }
+
+        scenes = fetchedScenes.map((scene) =>
+          generatedPathByScene.has(scene.id)
+            ? {
+                ...scene,
+                generated_media_path: generatedPathByScene.get(scene.id)!,
+              }
+            : scene,
+        );
+
+        nextStatus = 'awaiting_visual_approval';
+        const { data: finalizedJob, error: finalizeError } = await admin
+          .from('content_jobs')
+          .update({ status: nextStatus })
+          .eq('id', id)
+          .eq('creator_id', ctx.effectiveCreatorId)
+          .eq('status', 'generating_visuals')
+          .select(JOB_SAFE_SELECT_COLUMNS)
+          .maybeSingle();
+
+        if (finalizeError) {
+          throw finalizeError;
+        }
+        if (!finalizedJob) {
+          throw new InvalidJobTransitionError(
+            'Status job sudah berubah sebelum persetujuan visual disimpan.',
+          );
+        }
+        updatedJob = finalizedJob;
+      } catch (visualErr) {
+        await admin
+          .from('content_jobs')
+          .update({ status: 'awaiting_script_approval' })
+          .eq('id', id)
+          .eq('creator_id', ctx.effectiveCreatorId)
+          .eq('status', 'generating_visuals')
+          .select('status')
+          .maybeSingle();
+        throw visualErr;
+      }
     }
 
-    if (job.mode !== 'product_promo') {
+    if (job.mode === 'vlog_affiliate') {
       const { data: existingScenes, error: scenesErr } = await admin
         .from('job_scenes')
         .select(JOB_SCENE_SELECT_COLUMNS)
@@ -390,6 +501,13 @@ export async function POST(
       if (scenesErr) throw scenesErr;
       scenes = (existingScenes ?? []) as JobSceneRow[];
     }
+
+    const scenesWithPreview = await attachSignedScenePreviewUrls(
+      admin,
+      ctx,
+      id,
+      scenes,
+    );
 
     await recordAssistAudit(admin, ctx, {
       action: 'content_job.approve_script',
@@ -403,7 +521,7 @@ export async function POST(
       },
     });
 
-    return jsonOk({ job: updatedJob, scenes });
+    return jsonOk({ job: updatedJob, scenes: scenesWithPreview });
   } catch (err) {
     return handleJobApiError(err);
   }

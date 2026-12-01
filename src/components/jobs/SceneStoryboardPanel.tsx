@@ -277,6 +277,25 @@ export function SceneStoryboardPanel({
                   </div>
                 ) : null}
 
+                {scene.visual_type === 'ai_image' && scene.generated_media_url ? (
+                  <div className="flex items-center gap-3 rounded-xl border border-[#E7E5E4] bg-white p-2.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={scene.generated_media_url}
+                      alt={`Pratinjau Gambar AI Adegan ${scene.scene_index + 1}`}
+                      className="h-20 w-14 shrink-0 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#18181B]">
+                        Pratinjau Gambar AI
+                      </p>
+                      <p className="text-[11px] text-[#57534E]">
+                        Ketuk &ldquo;Buat Ulang Gambar&rdquo; jika ingin variasi lain.
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+
                 {scene.narration_text ? (
                   <p className="text-xs leading-relaxed text-[#57534E]">
                     <strong className="text-[#18181B]">Narasi:</strong>{' '}

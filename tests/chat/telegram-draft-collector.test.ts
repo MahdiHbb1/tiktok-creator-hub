@@ -852,4 +852,195 @@ describe('telegram active draft collector & vlog disambiguation', () => {
     expect(deleteMessage).not.toHaveBeenCalled();
     expect(draftRow.status_message_id).toBe(777);
   });
+
+  it('persists voice_note_audio + <=20MB product_clip on draft:create_script and issues magic URL to "new" on oversized video when no vlog job awaits', async () => {
+    const oggBytes = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02]);
+    const mp4Bytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32,
+    ]);
+
+    const saveJobEphemeralInputFromTelegram = vi.fn().mockResolvedValue({
+      id: 'in-saved-1',
+    });
+    const createJobFromDraft = vi.fn().mockResolvedValue({
+      id: '55555555-5555-4555-8555-555555555599',
+      title: 'Promo Tas Kulit',
+      mode: 'product_promo',
+      hook_text: 'Tas awet seharian',
+    });
+    const issueJobMagicUrl = vi
+      .fn()
+      .mockImplementation(async (_cid: string, targetJobId: string) =>
+        `https://app.example.test/api/auth/magic?job=${targetJobId}`,
+      );
+
+    let draft: {
+      id: string;
+      status_message_id: number | null;
+      text_notes: string[];
+      reference_urls: string[];
+      voice_file_ids: string[];
+      media_items: Array<{
+        type: 'photo' | 'video';
+        fileId: string;
+        mimeType?: string;
+        fileSize?: number;
+      }>;
+    } | null = {
+      id: 'd-voice-video',
+      status_message_id: 901,
+      text_notes: ['Demo tas kulit tahan air'],
+      reference_urls: [],
+      voice_file_ids: ['v-ogg-1'],
+      media_items: [
+        {
+          type: 'video',
+          fileId: 'vid-clip-1',
+          mimeType: 'video/mp4',
+          fileSize: 2 * 1024 * 1024,
+        },
+        {
+          type: 'video',
+          fileId: 'vid-too-big',
+          mimeType: 'video/mp4',
+          fileSize: 25 * 1024 * 1024,
+        },
+      ],
+    };
+
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 902 });
+    const adapter = createTelegramChatAdapter({
+      botApi: {
+        sendMessage,
+        editMessageText: vi.fn().mockResolvedValue(undefined),
+        answerCallbackQuery: vi.fn().mockResolvedValue(undefined),
+        downloadFile: vi.fn(async (fileId: string) => {
+          if (fileId === 'v-ogg-1') {
+            return { bytes: oggBytes, mimeType: 'audio/ogg' };
+          }
+          if (fileId === 'vid-clip-1') {
+            return { bytes: mp4Bytes, mimeType: 'video/mp4' };
+          }
+          throw new Error(`Unexpected download ${fileId}`);
+        }),
+      },
+      findCreatorByTelegramId: async () => ({
+        id: CREATOR_1,
+        display_name: 'Rina',
+        default_mode: 'product_promo',
+      }),
+      getActiveDraft: async () => draft,
+      markDraftStatus: vi.fn(async () => {
+        draft = null;
+      }),
+      createJobFromDraft,
+      saveJobEphemeralInputFromTelegram,
+      findOpenAwaitingFootageJob: async () => null,
+      issueJobMagicUrl,
+    } as never);
+
+    await adapter.handleIncomingUpdate({
+      callback_query: {
+        id: 'cb-create-seam',
+        from: { id: 10 },
+        message: { chat: { id: 10 }, message_id: 901 },
+        data: 'draft:create_script',
+      },
+    });
+
+    expect(saveJobEphemeralInputFromTelegram).toHaveBeenCalledTimes(2);
+    expect(saveJobEphemeralInputFromTelegram).toHaveBeenCalledWith(
+      CREATOR_1,
+      '55555555-5555-4555-8555-555555555599',
+      expect.objectContaining({
+        inputType: 'voice_note_audio',
+        mimeType: 'audio/ogg',
+      }),
+    );
+    expect(saveJobEphemeralInputFromTelegram).toHaveBeenCalledWith(
+      CREATOR_1,
+      '55555555-5555-4555-8555-555555555599',
+      expect.objectContaining({
+        inputType: 'product_clip',
+        mimeType: 'video/mp4',
+      }),
+    );
+
+    // Oversized video when NO awaiting_footage job exists must mint magic link for targetJobId='new'
+    await adapter.handleIncomingUpdate({
+      message: {
+        chat: { id: 10 },
+        from: { id: 10 },
+        video: { file_id: 'big-vid-no-job', file_size: 25 * 1024 * 1024 },
+      },
+    });
+    expect(issueJobMagicUrl).toHaveBeenCalledWith(CREATOR_1, 'new');
+    expect(sendMessage).toHaveBeenLastCalledWith(
+      10,
+      expect.stringMatching(/20 MB/),
+      expect.objectContaining({
+        reply_markup: {
+          inline_keyboard: [
+            [
+              expect.objectContaining({
+                url: 'https://app.example.test/api/auth/magic?job=new',
+              }),
+            ],
+          ],
+        },
+      }),
+    );
+
+    // Verify Supabase backing helper persists audio & product_clip cleanly in inputs-ephemeral + job_inputs
+    const uploadedFiles: Array<{ bucket: string; path: string; contentType?: string }> = [];
+    const insertedInputs: Array<Record<string, unknown>> = [];
+    const fakeStorageAdmin = {
+      storage: {
+        from(bucket: string) {
+          return {
+            async upload(path: string, _bytes: Uint8Array, opts?: { contentType?: string }) {
+              uploadedFiles.push({ bucket, path, contentType: opts?.contentType });
+              return { error: null };
+            },
+            async remove() {
+              return { error: null };
+            },
+          };
+        },
+      },
+      from(table: string) {
+        if (table === 'job_inputs') {
+          return {
+            async insert(row: Record<string, unknown>) {
+              insertedInputs.push(row);
+              return { error: null };
+            },
+          };
+        }
+        return {};
+      },
+    };
+    const realTelegramDeps = createSupabaseTelegramDeps(
+      fakeStorageAdmin as never,
+      TEST_ENV,
+    );
+    expect(typeof realTelegramDeps.saveJobEphemeralInputFromTelegram).toBe('function');
+    await realTelegramDeps.saveJobEphemeralInputFromTelegram!(CREATOR_1, JOB_VLOG, {
+      inputType: 'voice_note_audio',
+      bytes: oggBytes,
+      mimeType: 'audio/ogg',
+    });
+    await realTelegramDeps.saveJobEphemeralInputFromTelegram!(CREATOR_1, JOB_VLOG, {
+      inputType: 'product_clip',
+      bytes: mp4Bytes,
+      mimeType: 'video/mp4',
+    });
+    expect(uploadedFiles).toHaveLength(2);
+    expect(uploadedFiles[0].path).toMatch(new RegExp(`^${CREATOR_1}/${JOB_VLOG}/.*\\.ogg$`));
+    expect(uploadedFiles[1].path).toMatch(new RegExp(`^${CREATOR_1}/${JOB_VLOG}/.*\\.mp4$`));
+    expect(insertedInputs.map((r) => r.input_type)).toEqual([
+      'voice_note_audio',
+      'product_clip',
+    ]);
+  });
 });

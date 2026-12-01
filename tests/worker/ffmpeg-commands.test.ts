@@ -13,6 +13,7 @@ import {
   synthesizeWithEdgeTts,
 } from '../../worker/tts-edge';
 import { executeRenderJob } from '../../worker/render';
+import { RenderCallbackBodySchema } from '@/lib/media/render-dispatch';
 import { verifyHmac } from '@/lib/security/crypto';
 
 describe('ffmpeg-commands', () => {
@@ -495,5 +496,158 @@ describe('worker/render sandbox & least-privilege execution', () => {
     for (const c of commandsRun) {
       expect(c.shell).toBe(false);
     }
+  });
+
+  it('derives real file extensions for downloaded images/audio (no .img/.audio) and clamps Whisper subtitles to RenderCallbackBodySchema', async () => {
+    const secret = 'r'.repeat(32);
+    const callbackBodies: Array<Record<string, unknown>> = [];
+    const ffmpegFileArgs: string[][] = [];
+    const whisperMediaPaths: string[] = [];
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const oggBytes = new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0x00, 0x02]);
+
+    const manifest = {
+      jobId: '55555555-5555-4555-8555-555555555571',
+      renderRunId: '77777777-7777-4777-8777-777777777771',
+      creatorId: '11111111-1111-4111-8111-111111111111',
+      mode: 'product_promo' as const,
+      audioMode: 'creator_voice_note' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Tes Ekstensi',
+      hookText: 'Cek!',
+      voiceoverScript: 'Halo semua',
+      isAigc: false,
+      uploadPath: 'c1/j1/final.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: 'c1/j1/base.mp4',
+      baseUploadUrl: 'https://storage.test/upload/base.mp4',
+      baseVideoDownloadUrl: null,
+      scenes: [
+        {
+          id: 'sc-img',
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: 'Halo',
+          on_screen_text: 'Halo',
+          visual_type: 'locked_product_photo' as const,
+          motion_preset: 'zoom_in' as const,
+          downloadUrl: 'https://storage.test/download/photo',
+        },
+      ],
+      inputs: [
+        {
+          id: 'in-audio',
+          input_type: 'voice_note_audio' as const,
+          mime_type: 'audio/ogg',
+          downloadUrl: 'https://storage.test/download/voice',
+        },
+      ],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      if (url.includes('/download/photo')) {
+        return new Response(pngBytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png' },
+        });
+      }
+      if (url.includes('/download/voice')) {
+        return new Response(oggBytes, {
+          status: 200,
+          headers: { 'content-type': 'audio/ogg' },
+        });
+      }
+      if (url.includes('/upload/')) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        callbackBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell: boolean }) => {
+      expect(opts.shell).toBe(false);
+      if (cmd === 'ffprobe') {
+        return {
+          stdout: '{"format":{"duration":"4.0"},"streams":[{"codec_type":"video","width":1080,"height":1920}]}',
+          stderr: '',
+        };
+      }
+      if (cmd === 'python3') {
+        whisperMediaPaths.push(args[2]);
+        const outJsonPath = args[3];
+        writeFileSync(
+          outJsonPath,
+          JSON.stringify([
+            // Invalid empty text segment that must be dropped
+            { segment_index: 0, start_ms: -50, end_ms: 100, text: '   ', words_json: [] },
+            // Out-of-bounds timings and overly long text & word that must be clamped
+            {
+              segment_index: 5,
+              start_ms: -20.4,
+              end_ms: -5,
+              text: 'A'.repeat(1200),
+              words_json: [
+                { word: 'W'.repeat(150), start_ms: -10, end_ms: -30 },
+              ],
+            },
+          ]),
+        );
+        return { stdout: '', stderr: '' };
+      }
+      if (cmd === 'ffmpeg') {
+        ffmpegFileArgs.push(args);
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') {
+          writeFileSync(outPath, Buffer.from('MP4'));
+        }
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: manifest.jobId,
+        renderRunId: manifest.renderRunId,
+        manifestUrl: `https://app.example.test/api/internal/render-manifest?job_id=${manifest.jobId}&render_run_id=${manifest.renderRunId}`,
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      { fetchFn: fakeFetch as unknown as typeof fetch, execFileFn: fakeExec },
+    );
+
+    expect(res.subtitlesCount).toBe(1);
+    expect(whisperMediaPaths[0]).toMatch(/voice-note\.ogg$/);
+    expect(ffmpegFileArgs[0].some((arg) => /scene-0\.png$/.test(arg))).toBe(true);
+    expect(ffmpegFileArgs[0].some((arg) => arg.endsWith('.img') || arg.endsWith('.audio'))).toBe(false);
+
+    expect(callbackBodies).toHaveLength(1);
+    const parsed = RenderCallbackBodySchema.safeParse(callbackBodies[0]);
+    expect(parsed.success).toBe(true);
+    const subs = callbackBodies[0].subtitles_json as Array<{
+      segment_index: number;
+      start_ms: number;
+      end_ms: number;
+      text: string;
+      words_json: Array<{ word: string; start_ms: number; end_ms: number }>;
+    }>;
+    expect(subs).toHaveLength(1);
+    expect(subs[0].segment_index).toBe(0);
+    expect(subs[0].start_ms).toBe(0);
+    expect(subs[0].end_ms).toBe(0);
+    expect(subs[0].text.length).toBe(1000);
+    expect(subs[0].words_json[0].word.length).toBe(120);
+    expect(subs[0].words_json[0].start_ms).toBe(0);
+    expect(subs[0].words_json[0].end_ms).toBe(0);
   });
 });

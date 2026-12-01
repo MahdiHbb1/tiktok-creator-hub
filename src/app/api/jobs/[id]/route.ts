@@ -12,6 +12,7 @@ import {
 } from '@/lib/creator/dna-service';
 import {
   assertJobEphemeralStoragePath,
+  attachSignedScenePreviewUrls,
   extractJobIdParam,
   fetchOwnedJobOrThrow,
   handleJobApiError,
@@ -23,8 +24,13 @@ import {
   JOB_SUBTITLE_SELECT_COLUMNS,
   verifyOwnedAssetIds,
   type JobInputRow,
+  type JobSceneRow,
   type JobStatus,
 } from '@/lib/jobs/state-machine';
+import {
+  assertJobScopedStoragePath,
+  RENDERS_PUBLIC_BUCKET,
+} from '@/lib/media/render-dispatch';
 
 const EDITABLE_JOB_STATUSES: ReadonlySet<JobStatus> = new Set([
   'awaiting_script_approval',
@@ -88,7 +94,8 @@ export async function GET(
     if (inputsRes.error) throw inputsRes.error;
     if (subtitlesRes.error) throw subtitlesRes.error;
 
-    const scenes = scenesRes.data ?? [];
+    const rawScenes = (scenesRes.data ?? []) as JobSceneRow[];
+    const scenes = await attachSignedScenePreviewUrls(admin, ctx, id, rawScenes);
     const inputs = inputsRes.data ?? [];
     const subtitles = subtitlesRes.data ?? [];
 
@@ -196,28 +203,104 @@ export async function DELETE(
     const env = getEnv();
     const admin = createSupabaseAdminClient(env);
 
-    await fetchOwnedJobOrThrow(admin, id, ctx.effectiveCreatorId);
+    const job = await fetchOwnedJobOrThrow(admin, id, ctx.effectiveCreatorId);
 
-    const { data: inputsData, error: inputsError } = await admin
-      .from('job_inputs')
-      .select('storage_path')
-      .eq('job_id', id)
-      .eq('creator_id', ctx.effectiveCreatorId)
-      .is('deleted_at', null);
+    const [inputsRes, scenesRes] = await Promise.all([
+      admin
+        .from('job_inputs')
+        .select('storage_path')
+        .eq('job_id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .is('deleted_at', null),
+      admin
+        .from('job_scenes')
+        .select('generated_media_path')
+        .eq('job_id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .order('scene_index', { ascending: true }),
+    ]);
 
-    if (inputsError) {
-      throw inputsError;
+    if (inputsRes.error) {
+      throw inputsRes.error;
+    }
+    if (scenesRes.error) {
+      throw scenesRes.error;
     }
 
-    const pathsToRemove = ((inputsData ?? []) as Pick<JobInputRow, 'storage_path'>[])
-      .map((row) => {
-        try {
-          return assertJobEphemeralStoragePath(row.storage_path, ctx, id);
-        } catch {
-          return null;
+    const ephemeralPaths = new Set<string>();
+    for (const row of (inputsRes.data ?? []) as Pick<JobInputRow, 'storage_path'>[]) {
+      try {
+        ephemeralPaths.add(assertJobEphemeralStoragePath(row.storage_path, ctx, id));
+      } catch {
+        // Ignore unowned/malformed paths during deletion scan
+      }
+    }
+    for (const row of (scenesRes.data ?? []) as Array<{
+      generated_media_path: string | null;
+    }>) {
+      if (!row.generated_media_path) continue;
+      try {
+        ephemeralPaths.add(
+          assertJobEphemeralStoragePath(row.generated_media_path, ctx, id),
+        );
+      } catch {
+        // Ignore unowned/malformed paths during deletion scan
+      }
+    }
+
+    const renderPaths = new Set<string>();
+    if (job.final_video_path) {
+      try {
+        renderPaths.add(
+          assertJobScopedStoragePath(
+            job.final_video_path,
+            ctx.effectiveCreatorId,
+            id,
+            RENDERS_PUBLIC_BUCKET,
+          ),
+        );
+      } catch {
+        // Ignore invalid render path
+      }
+    }
+    const rendersBucket = admin.storage.from(RENDERS_PUBLIC_BUCKET) as unknown as {
+      list?: (
+        prefix: string,
+        opts?: { limit?: number },
+      ) => Promise<{
+        data?: Array<{ name?: string | null }> | null;
+        error?: unknown;
+      }>;
+      remove: (paths: string[]) => Promise<unknown>;
+    };
+    if (typeof rendersBucket.list === 'function') {
+      try {
+        const prefix = `${ctx.effectiveCreatorId}/${id}`;
+        const { data: listed, error: listError } = await rendersBucket.list(prefix, {
+          limit: 100,
+        });
+        if (!listError && Array.isArray(listed)) {
+          for (const item of listed) {
+            if (item.name && /^base-.*\.mp4$/i.test(item.name)) {
+              try {
+                renderPaths.add(
+                  assertJobScopedStoragePath(
+                    `${prefix}/${item.name}`,
+                    ctx.effectiveCreatorId,
+                    id,
+                    RENDERS_PUBLIC_BUCKET,
+                  ),
+                );
+              } catch {
+                // Ignore invalid path
+              }
+            }
+          }
         }
-      })
-      .filter((p): p is string => p !== null);
+      } catch {
+        // Best-effort discovery of base-*.mp4 artifacts
+      }
+    }
 
     const { error: deleteError } = await admin
       .from('content_jobs')
@@ -229,11 +312,23 @@ export async function DELETE(
       throw deleteError;
     }
 
-    if (pathsToRemove.length > 0) {
+    if (ephemeralPaths.size > 0) {
       try {
-        await admin.storage.from(INPUTS_EPHEMERAL_BUCKET).remove(pathsToRemove);
+        await admin.storage
+          .from(INPUTS_EPHEMERAL_BUCKET)
+          .remove(Array.from(ephemeralPaths));
       } catch {
         // Best-effort ephemeral storage cleanup; retention cron clears leftovers.
+      }
+    }
+
+    if (renderPaths.size > 0) {
+      try {
+        await admin.storage
+          .from(RENDERS_PUBLIC_BUCKET)
+          .remove(Array.from(renderPaths));
+      } catch {
+        // Best-effort render storage cleanup; retention cron clears leftovers.
       }
     }
 

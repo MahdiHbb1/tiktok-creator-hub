@@ -9,6 +9,7 @@ import {
   ASSIST_CHANGED_EVENT,
   formatShortDateTimeId,
   getAssetTypeLabel,
+  resolveBrowserFileMime,
   type AssetTypeValue,
   type CreatorAssetDto,
 } from '@/lib/ui/creator-labels';
@@ -90,7 +91,8 @@ export default function AssetsPage() {
       setErrorMsg('Pilih file gambar (JPG, PNG, atau WebP) terlebih dahulu.');
       return;
     }
-    if (!ALLOWED_MIME.has(file.type)) {
+    const resolvedMime = resolveBrowserFileMime(file, 'image');
+    if (!ALLOWED_MIME.has(resolvedMime)) {
       setErrorMsg('Format gambar harus JPG, PNG, atau WebP.');
       return;
     }
@@ -106,7 +108,11 @@ export default function AssetsPage() {
     setUploading(true);
     try {
       const formData = new FormData();
-      formData.append('file', file);
+      const uploadFile =
+        file.type === resolvedMime
+          ? file
+          : new File([file], file.name || 'asset-image', { type: resolvedMime });
+      formData.append('file', uploadFile);
       formData.append('assetType', assetType);
       formData.append('label', label.trim());
       if (price.trim()) formData.append('price', price.trim());
@@ -264,7 +270,7 @@ export default function AssetsPage() {
             key={fileInputKey}
             id="asset-file"
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="block min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#18181B] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
           />

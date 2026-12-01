@@ -15,6 +15,8 @@ import {
 } from '@/lib/creator/dna-service';
 import {
   assertJobEphemeralStoragePath,
+  attachSignedScenePreviewUrls,
+  extensionForEphemeralMime,
   fetchOwnedJobOrThrow,
   handleJobApiError,
   INPUTS_EPHEMERAL_BUCKET,
@@ -229,7 +231,7 @@ export async function POST(
       env,
     });
 
-    const ext = generated.mime === 'image/png' ? 'png' : 'jpg';
+    const ext = extensionForEphemeralMime(generated.mime);
     const storagePath = assertJobEphemeralStoragePath(
       `${ctx.effectiveCreatorId}/${id}/scene-${sceneId}.${ext}`,
       ctx,
@@ -271,6 +273,31 @@ export async function POST(
       throw new NotFoundError('Scene tidak ditemukan.');
     }
 
+    if (
+      scene.generated_media_path &&
+      scene.generated_media_path !== storagePath
+    ) {
+      try {
+        const previousPath = assertJobEphemeralStoragePath(
+          scene.generated_media_path,
+          ctx,
+          id,
+        );
+        const ephemeralBucket = admin.storage.from(
+          INPUTS_EPHEMERAL_BUCKET,
+        ) as unknown as { remove?: (paths: string[]) => Promise<unknown> };
+        if (typeof ephemeralBucket.remove === 'function') {
+          await ephemeralBucket.remove([previousPath]);
+        }
+      } catch {
+        // Best-effort cleanup of stale extension keyframe after DB update succeeds.
+      }
+    }
+
+    const [sceneWithPreview] = await attachSignedScenePreviewUrls(admin, ctx, id, [
+      updated as JobSceneRow,
+    ]);
+
     await recordAssistAudit(admin, ctx, {
       action: 'job_scene.regenerate',
       resourceType: 'job_scene',
@@ -284,7 +311,7 @@ export async function POST(
     });
 
     return jsonOk({
-      scene: updated,
+      scene: sceneWithPreview ?? updated,
       provider: generated.provider,
       layoutMode: generated.layoutMode,
     });

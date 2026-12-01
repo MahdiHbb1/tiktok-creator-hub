@@ -51,7 +51,7 @@ export default function OnboardingPage() {
   const [defaultMode, setDefaultMode] =
     useState<CreatorModeValue>('product_promo');
   const [defaultAudioMode, setDefaultAudioMode] =
-    useState<AudioModeValue>('edge_tts');
+    useState<AudioModeValue>('silent_or_native');
   const [dailyBriefTime, setDailyBriefTime] = useState('07:00');
   const [timezone, setTimezone] = useState('Asia/Jakarta');
   const [allowAdminAssist, setAllowAdminAssist] = useState(false);
@@ -72,7 +72,11 @@ export default function OnboardingPage() {
         const p = data.profile;
         setDisplayName(p.display_name || '');
         setDefaultMode(p.default_mode);
-        setDefaultAudioMode(p.default_audio_mode);
+        setDefaultAudioMode(
+          !p.onboarding_completed && p.default_mode === 'product_promo'
+            ? 'silent_or_native'
+            : p.default_audio_mode,
+        );
         setDailyBriefTime((p.daily_brief_time || '07:00').slice(0, 5));
         setTimezone(p.timezone || 'Asia/Jakarta');
         setAllowAdminAssist(p.allow_admin_assist);
@@ -390,7 +394,14 @@ export default function OnboardingPage() {
                     name="defaultMode"
                     value={opt.value}
                     checked={defaultMode === opt.value}
-                    onChange={() => setDefaultMode(opt.value)}
+                    onChange={() => {
+                      setDefaultMode(opt.value);
+                      if (opt.value === 'faceless_ai') {
+                        setDefaultAudioMode('edge_tts');
+                      } else {
+                        setDefaultAudioMode('silent_or_native');
+                      }
+                    }}
                     className="mt-1 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">

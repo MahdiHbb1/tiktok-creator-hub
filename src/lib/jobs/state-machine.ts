@@ -50,6 +50,10 @@ export type EphemeralInputType = (typeof EPHEMERAL_INPUT_TYPES)[number];
 export const EphemeralInputTypeSchema = z.enum(EPHEMERAL_INPUT_TYPES);
 
 const EPHEMERAL_MIME_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
   'video/webm': 'webm',
@@ -453,6 +457,67 @@ export function assertJobEphemeralStoragePath(
     );
   }
   return safePath;
+}
+
+export function extensionForEphemeralMime(mime: string): string {
+  const normalized = mime.split(';')[0].trim().toLowerCase();
+  return EPHEMERAL_MIME_EXTENSIONS[normalized] ?? 'mp4';
+}
+
+/**
+ * Attaches short-lived signed preview URLs (`generated_media_url`) to scenes with valid
+ * `inputs-ephemeral/{creatorId}/{jobId}/...` paths.
+ */
+export async function attachSignedScenePreviewUrls<
+  T extends Pick<JobSceneRow, 'generated_media_path'>,
+>(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  ctx: Pick<AuthContext, 'effectiveCreatorId'>,
+  jobId: string,
+  scenes: T[],
+): Promise<Array<T & { generated_media_url?: string | null }>> {
+  const bucketApi = admin.storage.from(INPUTS_EPHEMERAL_BUCKET) as unknown as {
+    createSignedUrl?: (
+      path: string,
+      expiresIn: number,
+    ) => Promise<{
+      data?: { signedUrl?: string | null } | null;
+      error?: unknown;
+    }>;
+  };
+  if (typeof bucketApi.createSignedUrl !== 'function') {
+    return scenes;
+  }
+
+  return Promise.all(
+    scenes.map(async (scene) => {
+      if (!scene.generated_media_path) {
+        return { ...scene, generated_media_url: null };
+      }
+      let safePath: string;
+      try {
+        safePath = assertJobEphemeralStoragePath(
+          scene.generated_media_path,
+          ctx,
+          jobId,
+        );
+      } catch {
+        return { ...scene, generated_media_url: null };
+      }
+      try {
+        const { data, error } = await bucketApi.createSignedUrl!(
+          safePath,
+          EPHEMERAL_SIGNED_URL_TTL_SEC,
+        );
+        if (error) {
+          return { ...scene, generated_media_url: null };
+        }
+        return { ...scene, generated_media_url: data?.signedUrl ?? null };
+      } catch {
+        return { ...scene, generated_media_url: null };
+      }
+    }),
+  );
 }
 
 /**

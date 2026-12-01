@@ -462,6 +462,27 @@ describe('auth & admin assist API routes', () => {
     expect(replay.status).toBe(401);
     expect(replay.headers.get('set-cookie')).toBeNull();
 
+    // Oversized Telegram video fallback with jobId='new' cleanly lands on /jobs/new
+    const newJobJti = '66666666-6666-4666-8666-666666666666';
+    state.nonces.set(newJobJti, {
+      jti: newJobJti,
+      creator_id: cid,
+      expires_at: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
+      used_at: null,
+    });
+    const newJobTok = issueMagicLinkToken(
+      { creatorId: cid, jobId: 'new', jti: newJobJti },
+      TEST_ENV.APP_SIGNING_SECRET,
+    );
+    const newJobRes = await magicGet(
+      new Request(`https://app.example.test/api/auth/magic?token=${encodeURIComponent(newJobTok)}`, {
+        headers: { 'x-forwarded-for': '7.7.7.9' },
+      }),
+    );
+    expect(newJobRes.status).toBe(302);
+    expect(newJobRes.headers.get('location')).toBe('https://app.example.test/jobs/new');
+    expect(newJobRes.headers.get('set-cookie')).toContain(`${SESSION_COOKIE_NAME}=`);
+
     // Expired magic link (> 15 min) returns 401 with no cookie
     const expiredJti = '55555555-5555-4555-8555-555555555555';
     const past = new Date(Date.now() - 16 * 60 * 1000);

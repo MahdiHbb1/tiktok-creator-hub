@@ -381,15 +381,22 @@ export default function JobStudioPage() {
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
+      const clampedTitle = job.title?.trim().slice(0, 160) || undefined;
+      const clampedHook = job.hook_text?.trim().slice(0, 500) || undefined;
+      const clampedScript =
+        job.voiceover_script?.trim().slice(0, 2000) || undefined;
+      const clampedCaption =
+        job.caption_text?.trim().slice(0, 2000) || undefined;
+
       await apiFetch('/api/creator/profile', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           appendSample: {
-            title: job.title ?? undefined,
-            hook: job.hook_text ?? undefined,
-            script: job.voiceover_script ?? undefined,
-            caption: job.caption_text ?? undefined,
+            title: clampedTitle,
+            hook: clampedHook,
+            script: clampedScript,
+            caption: clampedCaption,
           },
         }),
       });

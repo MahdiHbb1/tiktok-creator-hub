@@ -292,6 +292,11 @@ export function VideoPreviewAndSubtitleEditor({
           <p className="text-xs text-[#57534E]">
             Perbaiki salah ketik pada teks subtitle, lalu tekan re-render tanpa mengulang proses gambar/suara.
           </p>
+          {isAlreadyPublishedOrScheduled ? (
+            <p className="text-xs font-medium text-amber-900">
+              Video sudah dijadwalkan atau tayang sehingga subtitle tidak dapat diedit atau dirender ulang.
+            </p>
+          ) : null}
         </div>
 
         {editedSubtitles.length === 0 ? (
@@ -316,10 +321,11 @@ export function VideoPreviewAndSubtitleEditor({
                   type="text"
                   aria-label={`Subtitle baris ${seg.segment_index + 1}`}
                   value={seg.text}
+                  disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
                   onChange={(e) =>
                     handleSubtitleTextChange(seg.segment_index, e.target.value)
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B] disabled:cursor-not-allowed disabled:opacity-60"
                 />
               </li>
             ))}
@@ -328,9 +334,9 @@ export function VideoPreviewAndSubtitleEditor({
 
         <button
           type="button"
-          disabled={renderingSubtitles}
+          disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
           onClick={() => void onSaveSubtitles(editedSubtitles)}
-          className="min-h-[44px] w-full rounded-xl border border-[#18181B] bg-white px-4 py-2.5 text-xs font-bold text-[#18181B] transition hover:bg-[#FAF9F6] disabled:opacity-60"
+          className="min-h-[44px] w-full rounded-xl border border-[#18181B] bg-white px-4 py-2.5 text-xs font-bold text-[#18181B] transition hover:bg-[#FAF9F6] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {renderingSubtitles
             ? 'Merender Ulang Subtitle...'

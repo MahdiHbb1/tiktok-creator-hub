@@ -60,6 +60,9 @@ export default function NewJobPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdDraftJobId, setCreatedDraftJobId] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     setSupportsRecording(
@@ -103,6 +106,7 @@ export default function NewJobPage() {
     const onAssistChanged = () => {
       setSelectedAssetIds([]);
       setHighlightManualNotes(false);
+      setCreatedDraftJobId(null);
       void loadCreatorContext();
     };
     window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
@@ -217,6 +221,7 @@ export default function NewJobPage() {
 
     setErrorMsg(null);
     setHighlightManualNotes(false);
+    setCreatedDraftJobId(null);
 
     const trimmedText = inputText.trim();
     const trimmedRef = inputReferenceUrl.trim();
@@ -273,11 +278,13 @@ export default function NewJobPage() {
             allowedMimePrefixes: ['audio/'],
           });
         } catch (uploadErr) {
+          setCreatedDraftJobId(created.job.id);
           setErrorMsg(
             uploadErr instanceof Error
               ? `Naskah dibuat, namun unggah suara gagal: ${uploadErr.message}`
               : 'Naskah dibuat, namun unggah suara gagal.',
           );
+          return;
         }
       }
 
@@ -334,9 +341,17 @@ export default function NewJobPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="space-y-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
         >
-          {errorMsg}
+          <p>{errorMsg}</p>
+          {createdDraftJobId ? (
+            <Link
+              href={`/jobs/${createdDraftJobId}`}
+              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+            >
+              Buka Draft Konten →
+            </Link>
+          ) : null}
         </div>
       ) : null}
 

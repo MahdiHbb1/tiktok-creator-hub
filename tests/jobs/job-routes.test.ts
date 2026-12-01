@@ -140,6 +140,8 @@ interface FakeState {
   scenes: Map<string, SceneRow>;
   inputs: Map<string, InputRow>;
   subtitles: Map<string, Record<string, unknown>>;
+  storageObjects: Map<string, { size: number; contentType: string }>;
+  beforeJobUpdate?: () => void;
   auditLogs: Array<Record<string, unknown>>;
 }
 
@@ -341,6 +343,8 @@ function resetState() {
     ]),
     inputs: new Map(),
     subtitles: new Map(),
+    storageObjects: new Map(),
+    beforeJobUpdate: undefined,
     auditLogs: [],
   };
 }
@@ -368,6 +372,25 @@ function createFakeAdminClient() {
                 signedUrl: `https://storage.example.test/${bucket}/upload/${path}?token=tok-123`,
                 token: 'tok-123',
                 path,
+              },
+              error: null,
+            };
+          },
+          async info(path: string) {
+            const obj = state.storageObjects.get(`${bucket}:${path}`);
+            if (!obj) {
+              return {
+                data: null,
+                error: { message: 'Object not found', statusCode: '404' },
+              };
+            }
+            return {
+              data: {
+                id: 'obj-1',
+                name: path,
+                size: obj.size,
+                contentType: obj.contentType,
+                metadata: { size: obj.size, contentLength: obj.size },
               },
               error: null,
             };
@@ -561,6 +584,11 @@ function createFakeAdminClient() {
           update(patch: Partial<JobRow>) {
             const filters: Array<{ op: 'eq' | 'is' | 'in'; col: string; val: unknown }> = [];
             const apply = (): JobRow | null => {
+              if (state.beforeJobUpdate) {
+                const hook = state.beforeJobUpdate;
+                state.beforeJobUpdate = undefined;
+                hook();
+              }
               const target = Array.from(state.jobs.values()).find((r) =>
                 matchesFilters(r as unknown as Record<string, unknown>, filters),
               );
@@ -576,6 +604,10 @@ function createFakeAdminClient() {
             const chain = {
               eq(col: string, val: unknown) {
                 filters.push({ op: 'eq', col, val });
+                return chain;
+              },
+              in(col: string, val: unknown[]) {
+                filters.push({ op: 'in', col, val });
                 return chain;
               },
               select() {
@@ -694,21 +726,51 @@ function createFakeAdminClient() {
             return chain;
           },
           insert(row: InputRow) {
+            const duplicate = state.inputs.has(row.id);
             const created: InputRow = {
               ...row,
               deleted_at: null,
               created_at: row.created_at ?? new Date().toISOString(),
             };
-            state.inputs.set(created.id, created);
+            if (!duplicate) {
+              state.inputs.set(created.id, created);
+            }
             return {
               select() {
                 return {
                   async single() {
+                    if (duplicate) {
+                      return {
+                        data: null,
+                        error: {
+                          code: '23505',
+                          message: 'duplicate key value violates unique constraint',
+                        },
+                      };
+                    }
                     return { data: { ...created }, error: null };
                   },
                 };
               },
             };
+          },
+          delete() {
+            const filters: Array<{ op: 'eq' | 'is' | 'in'; col: string; val: unknown }> = [];
+            const chain = {
+              eq(col: string, val: unknown) {
+                filters.push({ op: 'eq', col, val });
+                return chain;
+              },
+              then(resolve: (res: { error: null }) => void) {
+                for (const [k, r] of state.inputs.entries()) {
+                  if (matchesFilters(r as unknown as Record<string, unknown>, filters)) {
+                    state.inputs.delete(k);
+                  }
+                }
+                resolve({ error: null });
+              },
+            };
+            return chain;
           },
         };
       }
@@ -1182,6 +1244,12 @@ describe('job API routes', () => {
     );
     expect(badPathConfirm.status).toBe(400);
 
+    // Simulate client uploading object to Storage signed URL before confirming
+    state.storageObjects.set(`inputs-ephemeral:${issueJson.storagePath}`, {
+      size: 12 * 1024 * 1024,
+      contentType: 'video/mp4',
+    });
+
     // Confirm valid vlog_take transitions awaiting_footage -> rendering_video
     const confirmRes = await inputsPost(
       new Request(`https://app.example.test/api/jobs/${JOB_C1_VLOG}/inputs`, {
@@ -1302,6 +1370,10 @@ describe('job API routes', () => {
     expect(badExt.status).toBe(400);
 
     // Valid product_clip confirm + GET /inputs
+    state.storageObjects.set(
+      `inputs-ephemeral:${CREATOR_1}/${JOB_C1_PROMO}/clip1.mp4`,
+      { size: 2048, contentType: 'video/mp4' },
+    );
     const okClip = await inputsPost(
       new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}/inputs`, {
         method: 'POST',
@@ -1338,5 +1410,264 @@ describe('job API routes', () => {
     );
     expect(delRes.status).toBe(200);
     expect(state.jobs.has(JOB_C1_PROMO)).toBe(false);
+  });
+
+  it('guards approve-script scene mutation behind optimistic lock, clears stale job_input_id, and preserves html_motion_card', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+
+    // 1. Concurrent status change before claim update must return 409 and leave job_scenes untouched
+    const sceneId = '88888888-8888-4888-8888-888888888881';
+    state.scenes.set(sceneId, {
+      id: sceneId,
+      job_id: JOB_C1_PROMO,
+      creator_id: CREATOR_1,
+      scene_index: 0,
+      duration_sec: 5,
+      narration_text: 'Kopi mantap',
+      on_screen_text: 'Rp25.000',
+      visual_type: 'locked_product_photo',
+      visual_prompt: 'Close up kopi',
+      asset_id: null,
+      job_input_id: '77777777-7777-4777-8777-777777777777',
+      generated_media_path: null,
+      motion_preset: 'zoom_in',
+      approved: false,
+    });
+    state.beforeJobUpdate = () => {
+      const j = state.jobs.get(JOB_C1_PROMO)!;
+      state.jobs.set(JOB_C1_PROMO, { ...j, status: 'rendering_video' });
+    };
+
+    const racedApprove = await approveScriptPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}/approve-script`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({ audio_mode: 'edge_tts' }),
+      }),
+      paramsOf(JOB_C1_PROMO),
+    );
+    expect(racedApprove.status).toBe(409);
+    // Scene must NOT have been mutated when optimistic lock failed
+    expect(state.scenes.get(sceneId)?.asset_id).toBeNull();
+    expect(state.scenes.get(sceneId)?.job_input_id).toBe(
+      '77777777-7777-4777-8777-777777777777',
+    );
+
+    // 2. Clean product_promo approval clears stale job_input_id when locking locked_product_photo
+    state.jobs.set(
+      JOB_C1_PROMO,
+      makeJob({
+        id: JOB_C1_PROMO,
+        creator_id: CREATOR_1,
+        mode: 'product_promo',
+        selected_asset_ids: [ASSET_C1],
+      }),
+    );
+    const okApprove = await approveScriptPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}/approve-script`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({}),
+      }),
+      paramsOf(JOB_C1_PROMO),
+    );
+    expect(okApprove.status).toBe(200);
+    const okJson = await okApprove.json();
+    expect(okJson.job.status).toBe('awaiting_visual_approval');
+    expect(okJson.scenes[0].asset_id).toBe(ASSET_C1);
+    expect(okJson.scenes[0].job_input_id).toBeNull();
+
+    // 3. Preserve html_motion_card scenes even when productPhotoIds.length === 0 && productClipIds.length > 0
+    state.assets.delete(ASSET_C1);
+    const clipOnlyJobId = '55555555-5555-4555-8555-555555555577';
+    state.jobs.set(
+      clipOnlyJobId,
+      makeJob({
+        id: clipOnlyJobId,
+        creator_id: CREATOR_1,
+        mode: 'product_promo',
+      }),
+    );
+    const clipInputId = '99999999-9999-4999-8999-999999999977';
+    state.inputs.set(clipInputId, {
+      id: clipInputId,
+      job_id: clipOnlyJobId,
+      creator_id: CREATOR_1,
+      input_type: 'product_clip',
+      storage_path: `${CREATOR_1}/${clipOnlyJobId}/clip.mp4`,
+      mime_type: 'video/mp4',
+      file_size_bytes: 4096,
+      deleted_at: null,
+      created_at: new Date().toISOString(),
+    });
+    const motionSceneId = '88888888-8888-4888-8888-888888888877';
+    state.scenes.set(motionSceneId, {
+      id: motionSceneId,
+      job_id: clipOnlyJobId,
+      creator_id: CREATOR_1,
+      scene_index: 0,
+      duration_sec: 3,
+      narration_text: 'Promo!',
+      on_screen_text: 'DISKON',
+      visual_type: 'html_motion_card',
+      visual_prompt: 'CTA card',
+      asset_id: null,
+      job_input_id: null,
+      generated_media_path: null,
+      motion_preset: 'static_card',
+      approved: false,
+    });
+
+    const preserveRes = await approveScriptPost(
+      new Request(`https://app.example.test/api/jobs/${clipOnlyJobId}/approve-script`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({}),
+      }),
+      paramsOf(clipOnlyJobId),
+    );
+    expect(preserveRes.status).toBe(200);
+    const preserveJson = await preserveRes.json();
+    expect(preserveJson.scenes[0].visual_type).toBe('html_motion_card');
+    expect(preserveJson.scenes[0].job_input_id).toBeNull();
+  });
+
+  it('verifies storage object existence & actual size on confirm, maps duplicate inputId to 409, and guards PATCH & vlog transition concurrency', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+
+    state.jobs.set(
+      JOB_C1_VLOG,
+      makeJob({
+        id: JOB_C1_VLOG,
+        creator_id: CREATOR_1,
+        mode: 'vlog_affiliate',
+        status: 'awaiting_footage',
+      }),
+    );
+
+    // 1. Missing object in Storage rejected on confirm
+    const missingObj = await inputsPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_VLOG}/inputs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          action: 'confirm',
+          inputType: 'vlog_take',
+          storagePath: `${CREATOR_1}/${JOB_C1_VLOG}/not-uploaded.mp4`,
+          mimeType: 'video/mp4',
+          fileSizeBytes: 1024,
+        }),
+      }),
+      paramsOf(JOB_C1_VLOG),
+    );
+    expect(missingObj.status).toBe(400);
+
+    // 2. Spoofed fileSizeBytes where actual object in Storage exceeds 50 MB -> 413
+    const oversizedPath = `${CREATOR_1}/${JOB_C1_VLOG}/huge.mp4`;
+    state.storageObjects.set(`inputs-ephemeral:${oversizedPath}`, {
+      size: 55 * 1024 * 1024,
+      contentType: 'video/mp4',
+    });
+    const oversizedConfirm = await inputsPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_VLOG}/inputs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          action: 'confirm',
+          inputType: 'vlog_take',
+          storagePath: oversizedPath,
+          mimeType: 'video/mp4',
+          fileSizeBytes: 1024, // client lies about size
+        }),
+      }),
+      paramsOf(JOB_C1_VLOG),
+    );
+    expect(oversizedConfirm.status).toBe(413);
+
+    // 3. Concurrent status change during awaiting_footage -> rendering_video transition rolls back job_inputs and returns 409
+    const racedPath = `${CREATOR_1}/${JOB_C1_VLOG}/raced.mp4`;
+    const racedInputId = '12121212-1212-4121-8121-121212121212';
+    state.storageObjects.set(`inputs-ephemeral:${racedPath}`, {
+      size: 4096,
+      contentType: 'video/mp4',
+    });
+    state.beforeJobUpdate = () => {
+      const j = state.jobs.get(JOB_C1_VLOG)!;
+      state.jobs.set(JOB_C1_VLOG, { ...j, status: 'archived' });
+    };
+    const racedConfirm = await inputsPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_VLOG}/inputs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          action: 'confirm',
+          inputId: racedInputId,
+          inputType: 'vlog_take',
+          storagePath: racedPath,
+          mimeType: 'video/mp4',
+          fileSizeBytes: 4096,
+        }),
+      }),
+      paramsOf(JOB_C1_VLOG),
+    );
+    expect(racedConfirm.status).toBe(409);
+    expect(state.inputs.has(racedInputId)).toBe(false);
+
+    // 4. Duplicate inputId on confirm maps cleanly to 409
+    const dupId = '34343434-3434-4343-8343-343434343434';
+    const okPath = `${CREATOR_1}/${JOB_C1_PROMO}/clip-dup.mp4`;
+    state.storageObjects.set(`inputs-ephemeral:${okPath}`, {
+      size: 2048,
+      contentType: 'video/mp4',
+    });
+    const firstInsert = await inputsPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}/inputs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          action: 'confirm',
+          inputId: dupId,
+          inputType: 'product_clip',
+          storagePath: okPath,
+          mimeType: 'video/mp4',
+          fileSizeBytes: 2048,
+        }),
+      }),
+      paramsOf(JOB_C1_PROMO),
+    );
+    expect(firstInsert.status).toBe(201);
+
+    const dupConfirm = await inputsPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}/inputs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          action: 'confirm',
+          inputId: dupId,
+          inputType: 'product_clip',
+          storagePath: okPath,
+          mimeType: 'video/mp4',
+          fileSizeBytes: 2048,
+        }),
+      }),
+      paramsOf(JOB_C1_PROMO),
+    );
+    expect(dupConfirm.status).toBe(409);
+
+    // 5. PATCH /api/jobs/[id] returns 409 when status concurrently becomes non-editable before .update()
+    state.beforeJobUpdate = () => {
+      const j = state.jobs.get(JOB_C1_PROMO)!;
+      state.jobs.set(JOB_C1_PROMO, { ...j, status: 'rendering_video' });
+    };
+    const racedPatch = await jobPatch(
+      new Request(`https://app.example.test/api/jobs/${JOB_C1_PROMO}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({ title: 'Should Conflict' }),
+      }),
+      paramsOf(JOB_C1_PROMO),
+    );
+    expect(racedPatch.status).toBe(409);
+    expect(state.jobs.get(JOB_C1_PROMO)?.title).toBe('Judul Kopi');
   });
 });

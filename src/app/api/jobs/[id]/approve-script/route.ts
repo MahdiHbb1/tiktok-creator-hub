@@ -145,7 +145,9 @@ async function bindProductPromoScenes(
     let nextAssetId = scene.asset_id;
     let nextInputId = scene.job_input_id;
 
-    if (
+    if (scene.visual_type === 'html_motion_card') {
+      // Preserve intentional promo/CTA HTML motion cards.
+    } else if (
       (scene.visual_type === 'user_clip' || productPhotoIds.length === 0) &&
       productClipIds.length > 0
     ) {
@@ -155,14 +157,17 @@ async function bindProductPromoScenes(
           ? nextInputId
           : productClipIds[idx % productClipIds.length];
       nextAssetId = null;
-    } else if (nextVisualType !== 'html_motion_card') {
+    } else {
       // Enforce Product-Lock: product_promo must lock real product photos, never ai_image.
       nextVisualType = 'locked_product_photo';
+      nextInputId = null;
       if (productPhotoIds.length > 0) {
         nextAssetId =
           nextAssetId && ownedPhotoSet.has(nextAssetId)
             ? nextAssetId
             : productPhotoIds[idx % productPhotoIds.length];
+      } else {
+        nextAssetId = null;
       }
     }
 
@@ -252,6 +257,7 @@ export async function POST(
 
     let nextStatus: JobStatus;
     let scenes: JobSceneRow[] = [];
+    let updatedJob: unknown = null;
 
     if (job.mode === 'vlog_affiliate') {
       if (!body.vlogAction) {
@@ -262,45 +268,116 @@ export async function POST(
       nextStatus =
         body.vlogAction === 'script_only' ? 'script_ready' : 'awaiting_footage';
       assertValidJobTransition(job.status, nextStatus, 'vlog_affiliate');
+      updatePatch.status = nextStatus;
+
+      const { data, error: updateError } = await admin
+        .from('content_jobs')
+        .update(updatePatch)
+        .eq('id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .eq('status', 'awaiting_script_approval')
+        .select(JOB_SAFE_SELECT_COLUMNS)
+        .maybeSingle();
+
+      if (updateError) {
+        throw updateError;
+      }
+      if (!data) {
+        throw new InvalidJobTransitionError(
+          'Status job sudah berubah sebelum persetujuan disimpan.',
+        );
+      }
+      updatedJob = data;
     } else if (job.mode === 'product_promo') {
       assertValidJobTransition(job.status, 'generating_visuals', 'product_promo');
-      const assetPoolIds =
-        body.selectedAssetIds ?? job.selected_asset_ids ?? [];
-      scenes = await bindProductPromoScenes(
-        admin,
-        id,
-        ctx.effectiveCreatorId,
-        assetPoolIds,
-      );
       assertValidJobTransition(
         'generating_visuals',
         'awaiting_visual_approval',
         'product_promo',
       );
+
+      // Atomically claim the job BEFORE mutating job_scenes so concurrent transitions cannot leak partial scene edits.
+      const { data: claimedJob, error: claimError } = await admin
+        .from('content_jobs')
+        .update({ ...updatePatch, status: 'generating_visuals' })
+        .eq('id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .eq('status', 'awaiting_script_approval')
+        .select(JOB_SAFE_SELECT_COLUMNS)
+        .maybeSingle();
+
+      if (claimError) {
+        throw claimError;
+      }
+      if (!claimedJob) {
+        throw new InvalidJobTransitionError(
+          'Status job sudah berubah sebelum persetujuan disimpan.',
+        );
+      }
+
+      const assetPoolIds =
+        body.selectedAssetIds ?? job.selected_asset_ids ?? [];
+      try {
+        scenes = await bindProductPromoScenes(
+          admin,
+          id,
+          ctx.effectiveCreatorId,
+          assetPoolIds,
+        );
+      } catch (bindErr) {
+        await admin
+          .from('content_jobs')
+          .update({ status: 'awaiting_script_approval' })
+          .eq('id', id)
+          .eq('creator_id', ctx.effectiveCreatorId)
+          .eq('status', 'generating_visuals')
+          .select('status')
+          .maybeSingle();
+        throw bindErr;
+      }
+
       nextStatus = 'awaiting_visual_approval';
+      const { data: finalizedJob, error: finalizeError } = await admin
+        .from('content_jobs')
+        .update({ status: nextStatus })
+        .eq('id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .eq('status', 'generating_visuals')
+        .select(JOB_SAFE_SELECT_COLUMNS)
+        .maybeSingle();
+
+      if (finalizeError) {
+        throw finalizeError;
+      }
+      if (!finalizedJob) {
+        throw new InvalidJobTransitionError(
+          'Status job sudah berubah sebelum persetujuan visual disimpan.',
+        );
+      }
+      updatedJob = finalizedJob;
     } else {
       assertValidJobTransition(job.status, 'generating_visuals', 'faceless_ai');
       nextStatus = 'generating_visuals';
-    }
+      updatePatch.status = nextStatus;
 
-    updatePatch.status = nextStatus;
+      const { data, error: updateError } = await admin
+        .from('content_jobs')
+        .update(updatePatch)
+        .eq('id', id)
+        .eq('creator_id', ctx.effectiveCreatorId)
+        .eq('status', 'awaiting_script_approval')
+        .select(JOB_SAFE_SELECT_COLUMNS)
+        .maybeSingle();
 
-    const { data: updatedJob, error: updateError } = await admin
-      .from('content_jobs')
-      .update(updatePatch)
-      .eq('id', id)
-      .eq('creator_id', ctx.effectiveCreatorId)
-      .eq('status', 'awaiting_script_approval')
-      .select(JOB_SAFE_SELECT_COLUMNS)
-      .maybeSingle();
-
-    if (updateError) {
-      throw updateError;
-    }
-    if (!updatedJob) {
-      throw new InvalidJobTransitionError(
-        'Status job sudah berubah sebelum persetujuan disimpan.',
-      );
+      if (updateError) {
+        throw updateError;
+      }
+      if (!data) {
+        throw new InvalidJobTransitionError(
+          'Status job sudah berubah sebelum persetujuan disimpan.',
+        );
+      }
+      updatedJob = data;
     }
 
     if (job.mode !== 'product_promo') {

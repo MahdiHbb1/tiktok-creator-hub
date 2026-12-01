@@ -123,23 +123,27 @@ function escapeRegex(value: string): string {
 }
 
 const BANNED_CLICHE_PATTERNS = BANNED_AI_CLICHES.map(
-  (phrase) => new RegExp(`(?:^|\\s)${escapeRegex(phrase)}[,!:;.]*\\s*`, 'gi'),
+  (phrase) => new RegExp(`(?:^|\\s)${escapeRegex(phrase)}[,!:;.?]*\\s*`, 'gi'),
 );
 
 /**
  * Deterministic fallback sanitizer that removes banned AI cliché phrases while keeping copy readable.
  */
 export function stripBannedAiCliches(text: string): string {
-  let cleaned = text.trim();
-  if (!cleaned) {
+  const original = text.trim();
+  if (!original) {
     return '';
   }
+  let cleaned = original;
   for (const pattern of BANNED_CLICHE_PATTERNS) {
     cleaned = cleaned.replace(pattern, ' ');
   }
-  cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/^[,.;:\s]+/, '').trim();
+  cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/^[,.;:?\s]+/, '').trim();
   if (!cleaned) {
-    return text.trim();
+    return original;
+  }
+  if (cleaned === original) {
+    return original;
   }
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }

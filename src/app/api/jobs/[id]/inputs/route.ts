@@ -5,6 +5,7 @@ import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import {
+  AssetValidationError,
   CreatorValidationError,
   jsonOk,
   parseJsonBody,
@@ -63,6 +64,100 @@ const InputsPostBodySchema = z
     fileSizeBytes: val.fileSizeBytes ?? val.file_size_bytes ?? 0,
     storagePath: val.storagePath ?? val.storage_path,
   }));
+
+function isUniqueViolationError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') {
+    return false;
+  }
+  const candidate = err as { code?: unknown; message?: unknown };
+  if (candidate.code === '23505') {
+    return true;
+  }
+  if (typeof candidate.message === 'string') {
+    return /duplicate key|unique constraint/i.test(candidate.message);
+  }
+  return false;
+}
+
+async function verifyStoredEphemeralObjectSize(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  safePath: string,
+): Promise<number> {
+  const bucketApi = admin.storage.from(INPUTS_EPHEMERAL_BUCKET) as unknown as {
+    info?: (path: string) => Promise<{
+      data: {
+        size?: number;
+        metadata?: { size?: number; contentLength?: number };
+      } | null;
+      error: unknown;
+    }>;
+    list: (
+      path?: string,
+      options?: { limit?: number; search?: string },
+    ) => Promise<{
+      data: Array<{
+        name: string;
+        metadata?: { size?: number; contentLength?: number } | null;
+      }> | null;
+      error: unknown;
+    }>;
+  };
+
+  let rawSize: number | null = null;
+  if (typeof bucketApi.info === 'function') {
+    const { data, error } = await bucketApi.info(safePath);
+    if (error || !data) {
+      throw new CreatorValidationError(
+        'File unggahan belum ditemukan di penyimpanan sementara.',
+      );
+    }
+    if (typeof data.size === 'number') {
+      rawSize = data.size;
+    } else if (typeof data.metadata?.size === 'number') {
+      rawSize = data.metadata.size;
+    } else if (typeof data.metadata?.contentLength === 'number') {
+      rawSize = data.metadata.contentLength;
+    }
+  } else {
+    const lastSlash = safePath.lastIndexOf('/');
+    const folder = safePath.slice(0, lastSlash);
+    const fileName = safePath.slice(lastSlash + 1);
+    const { data, error } = await bucketApi.list(folder, {
+      limit: 20,
+      search: fileName,
+    });
+    if (error || !data) {
+      throw new CreatorValidationError(
+        'File unggahan belum ditemukan di penyimpanan sementara.',
+      );
+    }
+    const found = data.find((entry) => entry.name === fileName);
+    if (!found) {
+      throw new CreatorValidationError(
+        'File unggahan belum ditemukan di penyimpanan sementara.',
+      );
+    }
+    if (typeof found.metadata?.size === 'number') {
+      rawSize = found.metadata.size;
+    } else if (typeof found.metadata?.contentLength === 'number') {
+      rawSize = found.metadata.contentLength;
+    }
+  }
+
+  if (rawSize === null || !Number.isFinite(rawSize) || rawSize <= 0) {
+    throw new AssetValidationError(
+      'INVALID_ASSET_INPUT',
+      'File unggahan kosong atau metadata ukuran tidak valid.',
+    );
+  }
+  if (rawSize > MAX_EPHEMERAL_INPUT_BYTES) {
+    throw new AssetValidationError(
+      'SIZE_EXCEEDED',
+      'Ukuran file melebihi batas maksimal 50 MB.',
+    );
+  }
+  return Math.trunc(rawSize);
+}
 
 function parseInputType(raw: string): EphemeralInputType {
   const parsed = EphemeralInputTypeSchema.safeParse(raw);
@@ -223,6 +318,11 @@ export async function POST(
       );
     }
 
+    const verifiedSizeBytes = await verifyStoredEphemeralObjectSize(
+      admin,
+      safePath,
+    );
+
     const shouldAdvanceVlog =
       inputType === 'vlog_take' && job.status === 'awaiting_footage';
 
@@ -240,13 +340,19 @@ export async function POST(
         input_type: inputType,
         storage_path: safePath,
         mime_type: normalizedMime,
-        file_size_bytes: body.fileSizeBytes,
+        file_size_bytes: verifiedSizeBytes,
       })
       .select(JOB_INPUT_SELECT_COLUMNS)
       .single();
 
-    if (insertError || !insertedInput) {
-      throw insertError ?? new Error('Gagal mencatat input job.');
+    if (insertError) {
+      if (isUniqueViolationError(insertError)) {
+        throw new InvalidJobTransitionError('Input ini sudah terdaftar pada job.');
+      }
+      throw insertError;
+    }
+    if (!insertedInput) {
+      throw new Error('Gagal mencatat input job.');
     }
 
     let nextStatus = job.status;
@@ -260,12 +366,20 @@ export async function POST(
         .select('status')
         .maybeSingle();
 
-      if (updateErr) {
-        throw updateErr;
+      if (updateErr || !updatedJob) {
+        await admin
+          .from('job_inputs')
+          .delete()
+          .eq('id', inputRowId)
+          .eq('creator_id', ctx.effectiveCreatorId);
+        if (updateErr) {
+          throw updateErr;
+        }
+        throw new InvalidJobTransitionError(
+          'Status job sudah berubah sebelum transisi ke rendering_video.',
+        );
       }
-      if (updatedJob) {
-        nextStatus = 'rendering_video';
-      }
+      nextStatus = 'rendering_video';
     }
 
     await recordAssistAudit(admin, ctx, {

@@ -160,11 +160,17 @@ export async function PATCH(
       .update(patch)
       .eq('id', id)
       .eq('creator_id', ctx.effectiveCreatorId)
+      .in('status', Array.from(EDITABLE_JOB_STATUSES))
       .select(JOB_SAFE_SELECT_COLUMNS)
-      .single();
+      .maybeSingle();
 
-    if (error || !updated) {
-      throw error ?? new Error('Gagal memperbarui job.');
+    if (error) {
+      throw error;
+    }
+    if (!updated) {
+      throw new InvalidJobTransitionError(
+        'Status job berubah sehingga tidak lagi dapat diedit.',
+      );
     }
 
     await recordAssistAudit(admin, ctx, {

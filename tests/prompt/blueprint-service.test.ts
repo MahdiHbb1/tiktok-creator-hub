@@ -344,4 +344,166 @@ describe('blueprint-service', () => {
       ideas_json: brief.ideas,
     });
   });
+
+  it('throws manual-notes validation when TikTok URL is blocked even if creator owns assets, and avoids leaking unrelated product notes into faceless_ai', async () => {
+    const extractReference = vi.fn().mockResolvedValue({
+      status: 'blocked_fallback_required',
+      reason: 'HTTP 403',
+    });
+    const ownedAsset = {
+      id: '11111111-1111-4111-8111-111111111111',
+      creator_id: 'c1',
+      asset_type: 'product_photo',
+      label: 'Rendang 250g',
+      metadata: { keranjang_note: 'Rendang 250g' },
+    };
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Fakta Teh Hijau',
+      hook_text: 'Minum teh hijau pagi hari.',
+      voiceover_script: 'Simak fakta singkat teh hijau.',
+      talking_points: [],
+      caption_text: 'Bener gak nih?',
+      hashtags: ['#tehhijau'],
+      sound_note: 'Beat lo-fi santai',
+      product_link_note: '',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: 'Minum teh hijau pagi hari.',
+          on_screen_text: 'Teh Hijau',
+          visual_type: 'html_motion_card',
+          visual_prompt: 'Tea card',
+          motion_preset: 'static_card',
+        },
+      ],
+    });
+
+    await expect(
+      createJobAndDraftBlueprint(
+        { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+        {
+          mode: 'vlog_affiliate',
+          inputText: '',
+          inputReferenceUrl: 'https://www.tiktok.com/@u/video/1',
+        },
+        {
+          fetchCreator: async () => ({
+            id: 'c1',
+            dna_markdown: 'Santai',
+            default_mode: 'vlog_affiliate',
+            default_audio_mode: 'silent_or_native',
+          }),
+          listAssets: async () => [ownedAsset],
+          listTrends: async () => [],
+          saveJob: async (j) => j,
+          extractReference,
+          llm: {
+            generateBlueprint: genBlueprint,
+            humanizeIndonesianCopy: async (t: string) => t,
+          } as never,
+        },
+      ),
+    ).rejects.toThrow(CreatorValidationError);
+
+    const facelessJob = await createJobAndDraftBlueprint(
+      { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+      {
+        mode: 'faceless_ai',
+        inputText: 'Fakta teh hijau',
+      },
+      {
+        fetchCreator: async () => ({
+          id: 'c1',
+          dna_markdown: 'Santai',
+          default_mode: 'faceless_ai',
+          default_audio_mode: 'edge_tts',
+        }),
+        listAssets: async () => [ownedAsset],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+
+    expect(genBlueprint.mock.calls[0][0].assets).toEqual([]);
+    expect(facelessJob.product_link_note).toBe('');
+  });
+
+  it('deterministically strips banned clichés from Humanizer output and scene narration_text, and clamps oversized Daily Brief copy', async () => {
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Tips Hemat',
+      hook_text: 'Di era digital saat ini, ngopi hemat itu gampang.',
+      voiceover_script: 'Tahukah kamu, ini caranya.',
+      talking_points: [],
+      caption_text: 'Simak sampai habis, coba hari ini.',
+      hashtags: ['#hemat'],
+      sound_note: 'Santai',
+      product_link_note: '',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: 'Tahukah kamu, seduh kopi tubruk bikin hemat. Simak sampai habis!',
+          on_screen_text: 'Hemat',
+          visual_type: 'html_motion_card',
+          visual_prompt: 'Card',
+          motion_preset: 'static_card',
+        },
+      ],
+    });
+
+    const job = await createJobAndDraftBlueprint(
+      { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+      { mode: 'faceless_ai', inputText: 'Tips hemat kopi' },
+      {
+        fetchCreator: async () => ({
+          id: 'c1',
+          dna_markdown: 'Santai',
+          default_mode: 'faceless_ai',
+          default_audio_mode: 'edge_tts',
+        }),
+        listAssets: async () => [],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          // Simulate LLM returning uncleaned banned clichés despite instruction
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+
+    expect(job.hook_text).not.toMatch(/Di era digital saat ini/i);
+    expect(job.voiceover_script).not.toMatch(/Tahukah kamu/i);
+    expect(job.caption_text).not.toMatch(/Simak sampai habis/i);
+    expect(job.scenes[0].narration_text).not.toMatch(/Tahukah kamu|Simak sampai habis/i);
+
+    const brief = await generateDailyBriefForCreator('c1', '2026-12-01', {
+      fetchCreator: async () => ({
+        id: 'c1',
+        dna_markdown: 'Santai',
+        default_mode: 'faceless_ai',
+        default_audio_mode: 'edge_tts',
+      }),
+      listAssets: async () => [],
+      listTrends: async () => [],
+      llm: {
+        generateDailyBrief: async () => ({
+          ideas: [
+            { title: 'A', hook: 'Pendek 1', angle: 'Sudut 1', suggested_mode: 'faceless_ai', sound_note: 'S1' },
+            { title: 'B', hook: 'Pendek 2', angle: 'Sudut 2', suggested_mode: 'product_promo', sound_note: 'S2' },
+            { title: 'C', hook: 'Pendek 3', angle: 'Sudut 3', suggested_mode: 'vlog_affiliate', sound_note: 'S3' },
+          ],
+        }),
+        humanizeIndonesianCopy: async (t: string) => `${t} ${'x'.repeat(600)}`,
+      } as never,
+    });
+
+    expect(brief.ideas[0].hook.length).toBeLessThanOrEqual(300);
+    expect(brief.ideas[0].angle.length).toBeLessThanOrEqual(500);
+  });
 });

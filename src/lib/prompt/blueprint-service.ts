@@ -150,10 +150,19 @@ function filterOwnedAssets(
   );
 }
 
+function clampCopy(value: string, maxLength?: number): string {
+  const trimmed = value.trim();
+  if (!maxLength || trimmed.length <= maxLength) {
+    return trimmed;
+  }
+  return trimmed.slice(0, maxLength).trim();
+}
+
 async function safeHumanizeText(
   text: string,
   creatorDnaMarkdown: string,
   llm: Pick<LlmAdapter, 'humanizeIndonesianCopy'>,
+  maxLength?: number,
 ): Promise<string> {
   const trimmed = text.trim();
   if (!trimmed) {
@@ -165,12 +174,16 @@ async function safeHumanizeText(
     });
     const cleanRevised = revised?.trim();
     if (cleanRevised) {
-      return cleanRevised;
+      const stripped = stripBannedAiCliches(cleanRevised);
+      const bounded = clampCopy(stripped, maxLength);
+      if (bounded) {
+        return bounded;
+      }
     }
   } catch {
     // Non-blocking fallback when Humanizer hits transient rate limit.
   }
-  return stripBannedAiCliches(trimmed);
+  return clampCopy(stripBannedAiCliches(trimmed), maxLength);
 }
 
 function resolveProductLinkNote(
@@ -225,7 +238,7 @@ function mapBlueprintScenesToRows(
         creator_id: creatorId,
         scene_index: idx,
         duration_sec: scene.duration_sec,
-        narration_text: scene.narration_text.trim(),
+        narration_text: stripBannedAiCliches(scene.narration_text),
         on_screen_text: scene.on_screen_text.trim(),
         visual_type: visualType,
         visual_prompt: scene.visual_prompt.trim(),
@@ -267,10 +280,10 @@ export async function createJobAndDraftBlueprint(
   const ownedAssets = filterOwnedAssets(await deps.listAssets(creatorId), creatorId);
   const requestedAssetIds = Array.from(new Set(input.selectedAssetIds ?? []));
 
-  let selectedAssets: BlueprintAssetRecord[] = ownedAssets;
+  let explicitSelectedAssets: BlueprintAssetRecord[] = [];
   if (requestedAssetIds.length > 0) {
     const ownedMap = new Map(ownedAssets.map((a) => [a.id, a]));
-    selectedAssets = requestedAssetIds.map((assetId) => {
+    explicitSelectedAssets = requestedAssetIds.map((assetId) => {
       const found = ownedMap.get(assetId);
       if (!found) {
         throw new NotFoundError('Aset yang dipilih tidak ditemukan.');
@@ -278,6 +291,13 @@ export async function createJobAndDraftBlueprint(
       return found;
     });
   }
+
+  const assetsForContext: BlueprintAssetRecord[] =
+    requestedAssetIds.length > 0
+      ? explicitSelectedAssets
+      : mode === 'product_promo'
+        ? ownedAssets
+        : [];
 
   const trendNotes = normalizeCreatorTrends(
     await deps.listTrends(creatorId),
@@ -331,12 +351,13 @@ export async function createJobAndDraftBlueprint(
     .filter(Boolean)
     .join('\n\n');
 
-  if (!combinedInputText && !referenceData && selectedAssets.length === 0) {
-    if (referenceBlocked) {
-      throw new CreatorValidationError(
-        'Link referensi TikTok tidak dapat diakses otomatis. Tempel caption referensi atau tulis ide konten secara manual.',
-      );
-    }
+  if (rawRefUrl && referenceBlocked && !combinedInputText && !manualNotes) {
+    throw new CreatorValidationError(
+      'Link referensi TikTok tidak dapat diakses otomatis. Tempel caption referensi atau tulis ide konten secara manual.',
+    );
+  }
+
+  if (!combinedInputText && !referenceData && requestedAssetIds.length === 0) {
     throw new CreatorValidationError(
       'Ide konten, catatan referensi, atau aset produk wajib diisi.',
     );
@@ -354,7 +375,7 @@ export async function createJobAndDraftBlueprint(
     creatorDnaMarkdown: creator.dna_markdown ?? '',
     inputText: promptInputText,
     referenceData,
-    assets: selectedAssets.map((a) => ({
+    assets: assetsForContext.map((a) => ({
       id: a.id,
       asset_type: a.asset_type,
       label: a.label,
@@ -366,13 +387,14 @@ export async function createJobAndDraftBlueprint(
   const blueprint = BlueprintSchema.parse(rawBlueprint);
 
   const [humanizedHook, humanizedScript, humanizedCaption] = await Promise.all([
-    safeHumanizeText(blueprint.hook_text, creator.dna_markdown ?? '', deps.llm),
+    safeHumanizeText(blueprint.hook_text, creator.dna_markdown ?? '', deps.llm, 500),
     safeHumanizeText(
       blueprint.voiceover_script,
       creator.dna_markdown ?? '',
       deps.llm,
+      5000,
     ),
-    safeHumanizeText(blueprint.caption_text, creator.dna_markdown ?? '', deps.llm),
+    safeHumanizeText(blueprint.caption_text, creator.dna_markdown ?? '', deps.llm, 2200),
   ]);
 
   assertValidJobTransition('idea_received', 'awaiting_script_approval', mode);
@@ -384,7 +406,7 @@ export async function createJobAndDraftBlueprint(
     mode,
     jobId,
     creatorId,
-    selectedAssets,
+    assetsForContext,
   );
 
   const jobToSave: ContentJobWithScenes = {
@@ -409,7 +431,7 @@ export async function createJobAndDraftBlueprint(
     sound_note: blueprint.sound_note.trim(),
     product_link_note: resolveProductLinkNote(
       blueprint.product_link_note,
-      selectedAssets,
+      assetsForContext,
     ),
     is_aigc: mode === 'faceless_ai',
     final_video_path: null,
@@ -472,11 +494,19 @@ export async function generateDailyBriefForCreator(
     parsedBrief.ideas.map(async (idea) => ({
       ...idea,
       hook:
-        (await safeHumanizeText(idea.hook, creator.dna_markdown ?? '', deps.llm)) ||
-        idea.hook,
+        (await safeHumanizeText(
+          idea.hook,
+          creator.dna_markdown ?? '',
+          deps.llm,
+          300,
+        )) || clampCopy(idea.hook, 300),
       angle:
-        (await safeHumanizeText(idea.angle, creator.dna_markdown ?? '', deps.llm)) ||
-        idea.angle,
+        (await safeHumanizeText(
+          idea.angle,
+          creator.dna_markdown ?? '',
+          deps.llm,
+          500,
+        )) || clampCopy(idea.angle, 500),
     })),
   );
 

@@ -1,0 +1,809 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter } from 'next/navigation';
+import {
+  Gate1ScriptReview,
+  type Gate1SubmitPayload,
+} from '@/components/jobs/Gate1ScriptReview';
+import { VlogTeleprompterPanel } from '@/components/jobs/VlogTeleprompterPanel';
+import { SceneStoryboardPanel } from '@/components/jobs/SceneStoryboardPanel';
+import {
+  VideoPreviewAndSubtitleEditor,
+  type PublishFormPayload,
+} from '@/components/jobs/VideoPreviewAndSubtitleEditor';
+import {
+  apiFetch,
+  ApiUnauthorizedError,
+  ASSIST_CHANGED_EVENT,
+  copyTextToClipboard,
+  formatCleanCaptionForCopy,
+  formatShortDateTimeId,
+  getModeLabel,
+  JOB_STATUS_META,
+  parseTalkingPoints,
+  uploadJobEphemeralInput,
+  type AssistStatusDto,
+  type CreatorAssetDto,
+  type CreatorProfileDto,
+  type JobDetailDto,
+  type JobInputDto,
+  type JobSceneDto,
+  type JobSubtitleDto,
+} from '@/lib/ui/creator-labels';
+
+interface JobApiResponse {
+  job: JobDetailDto;
+  scenes: JobSceneDto[];
+  inputs: JobInputDto[];
+  subtitles: JobSubtitleDto[];
+}
+
+const POLLING_STATUSES = new Set([
+  'idea_received',
+  'generating_visuals',
+  'rendering_video',
+]);
+
+export default function JobStudioPage() {
+  const params = useParams<{ id: string }>();
+  const router = useRouter();
+  const jobId = typeof params?.id === 'string' ? params.id : '';
+
+  const [loading, setLoading] = useState(true);
+  const [job, setJob] = useState<JobDetailDto | null>(null);
+  const [scenes, setScenes] = useState<JobSceneDto[]>([]);
+  const [inputs, setInputs] = useState<JobInputDto[]>([]);
+  const [subtitles, setSubtitles] = useState<JobSubtitleDto[]>([]);
+  const [assets, setAssets] = useState<CreatorAssetDto[]>([]);
+  const [profile, setProfile] = useState<CreatorProfileDto | null>(null);
+  const [isAdminAssist, setIsAdminAssist] = useState(false);
+
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const [submittingGate1, setSubmittingGate1] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [startingRender, setStartingRender] = useState(false);
+  const [renderingSubtitles, setRenderingSubtitles] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [savingStyleSample, setSavingStyleSample] = useState(false);
+  const [styleSaved, setStyleSaved] = useState(false);
+  const [copiedScriptCaption, setCopiedScriptCaption] = useState(false);
+  const [uploadingVoiceNote, setUploadingVoiceNote] = useState(false);
+
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadJobBundle = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!jobId) return;
+      if (!options?.silent) {
+        setErrorMsg(null);
+      }
+
+      try {
+        const [jobRes, assistRes, profileRes, assetsRes] = await Promise.all([
+          apiFetch<JobApiResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
+          apiFetch<AssistStatusDto>('/api/admin/assist'),
+          apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
+          apiFetch<{ assets: CreatorAssetDto[] }>('/api/creator/assets'),
+        ]);
+
+        setJob(jobRes.job);
+        setScenes(jobRes.scenes ?? []);
+        setInputs(jobRes.inputs ?? []);
+        setSubtitles(jobRes.subtitles ?? []);
+        setIsAdminAssist(Boolean(assistRes.isAdminAssist));
+        setProfile(profileRes.profile);
+        setAssets(assetsRes.assets ?? []);
+      } catch (err) {
+        if (err instanceof ApiUnauthorizedError) {
+          router.replace('/login');
+          return;
+        }
+        setJob(null);
+        setScenes([]);
+        setInputs([]);
+        setSubtitles([]);
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat detail proyek video.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [jobId, router],
+  );
+
+  useEffect(() => {
+    void loadJobBundle();
+  }, [loadJobBundle]);
+
+  useEffect(() => {
+    const onAssistChanged = () => {
+      // Clear target-creator job state immediately before reloading so no cross-creator data lingers.
+      setJob(null);
+      setScenes([]);
+      setInputs([]);
+      setSubtitles([]);
+      setAssets([]);
+      setErrorMsg(null);
+      setSuccessMsg(null);
+      setStyleSaved(false);
+      setConfirmDelete(false);
+      setLoading(true);
+      void loadJobBundle();
+    };
+    window.addEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    return () => {
+      window.removeEventListener(ASSIST_CHANGED_EVENT, onAssistChanged);
+    };
+  }, [loadJobBundle]);
+
+  useEffect(() => {
+    if (!job || !POLLING_STATUSES.has(job.status)) return;
+    const timer = window.setInterval(() => {
+      void loadJobBundle({ silent: true });
+    }, 8000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [job, loadJobBundle]);
+
+  const talkingPoints = useMemo(
+    () => parseTalkingPoints(job?.talking_points_json),
+    [job?.talking_points_json],
+  );
+
+  const cleanCaptionForScriptOnly = useMemo(
+    () => formatCleanCaptionForCopy(job?.caption_text, job?.hashtags),
+    [job?.caption_text, job?.hashtags],
+  );
+
+  const handleSaveDraft = async (payload: Gate1SubmitPayload) => {
+    if (!job) return;
+    setSavingDraft(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{ job: JobDetailDto }>(
+        `/api/jobs/${encodeURIComponent(job.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      setJob((prev) => (prev ? { ...prev, ...res.job } : res.job));
+      setSuccessMsg('Perubahan draf naskah berhasil disimpan.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyimpan draf naskah.',
+      );
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleApproveScript = async (payload: Gate1SubmitPayload) => {
+    if (!job) return;
+    setSubmittingGate1(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{ job: JobDetailDto; scenes?: JobSceneDto[] }>(
+        `/api/jobs/${encodeURIComponent(job.id)}/approve-script`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+      );
+      setJob(res.job);
+      if (Array.isArray(res.scenes)) {
+        setScenes(res.scenes);
+      }
+      setSuccessMsg('Naskah disetujui. Lanjut ke tahap berikutnya.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyetujui naskah.',
+      );
+    } finally {
+      setSubmittingGate1(false);
+    }
+  };
+
+  const handleVlogUploadSuccess = async (result: {
+    input: JobInputDto;
+    jobStatus: JobDetailDto['status'];
+  }) => {
+    if (!job) return;
+    setInputs((prev) => [result.input, ...prev]);
+    setJob((prev) => (prev ? { ...prev, status: result.jobStatus } : prev));
+    setErrorMsg(null);
+
+    try {
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ renderKind: 'full' }),
+      });
+      setSuccessMsg('Rekaman vlog diterima dan proses render video telah dimulai.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? `Rekaman tersimpan, namun gagal memulai render otomatis: ${err.message}`
+          : 'Rekaman tersimpan, namun gagal memulai render otomatis.',
+      );
+    }
+    await loadJobBundle({ silent: true });
+  };
+
+  const handleVoiceNoteUpload = async (file: File | undefined) => {
+    if (!job || !file || uploadingVoiceNote) return;
+    setUploadingVoiceNote(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await uploadJobEphemeralInput({
+        jobId: job.id,
+        inputType: 'voice_note_audio',
+        file,
+        allowedMimePrefixes: ['audio/'],
+      });
+      setInputs((prev) => [res.input, ...prev]);
+      setSuccessMsg('Rekaman voice note asli berhasil disimpan ke proyek ini.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah rekaman suara asli.',
+      );
+    } finally {
+      setUploadingVoiceNote(false);
+    }
+  };
+
+  const handleStartFullRender = async () => {
+    if (!job || startingRender) return;
+    setStartingRender(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ renderKind: 'full' }),
+      });
+      setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
+      setSuccessMsg('Antrean render video 9:16 telah dikirim ke worker.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memulai proses render video.',
+      );
+    } finally {
+      setStartingRender(false);
+    }
+  };
+
+  const handleSaveSubtitles = async (nextSubtitles: JobSubtitleDto[]) => {
+    if (!job || renderingSubtitles) return;
+    setRenderingSubtitles(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const payloadSubtitles = nextSubtitles.map((seg, idx) => ({
+        segment_index: Number.isInteger(seg.segment_index)
+          ? seg.segment_index
+          : idx,
+        start_ms: Math.max(0, Math.round(seg.start_ms)),
+        end_ms: Math.max(Math.round(seg.start_ms), Math.round(seg.end_ms)),
+        text: seg.text,
+        words_json: Array.isArray(seg.words_json) ? seg.words_json : [],
+      }));
+
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/render`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'subtitle_only',
+          subtitles: payloadSubtitles,
+        }),
+      });
+      setSubtitles(payloadSubtitles);
+      setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
+      setSuccessMsg('Re-render cepat subtitle sedang diproses.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memperbarui subtitle.',
+      );
+    } finally {
+      setRenderingSubtitles(false);
+    }
+  };
+
+  const handlePublish = async (payload: PublishFormPayload) => {
+    if (!job || publishing || isAdminAssist) return;
+    setPublishing(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/publish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      setJob((prev) => (prev ? { ...prev, status: 'scheduled' } : prev));
+      setSuccessMsg(
+        payload.provider === 'buffer'
+          ? 'Video berhasil dijadwalkan ke Buffer dan pengingat Telegram dikirim.'
+          : 'Jadwal pengingat manual berhasil disimpan.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menjadwalkan publikasi.',
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleMarkPublished = async () => {
+    if (!job || publishing || isAdminAssist) return;
+    setPublishing(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/publish`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      setJob((prev) => (prev ? { ...prev, status: 'published' } : prev));
+      setSuccessMsg('Proyek ditandai sudah tayang di TikTok!');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menandai status sudah tayang.',
+      );
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleSaveStyleSample = async () => {
+    if (!job || savingStyleSample || styleSaved) return;
+    setSavingStyleSample(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await apiFetch('/api/creator/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          appendSample: {
+            title: job.title ?? undefined,
+            hook: job.hook_text ?? undefined,
+            script: job.voiceover_script ?? undefined,
+            caption: job.caption_text ?? undefined,
+          },
+        }),
+      });
+      setStyleSaved(true);
+      setSuccessMsg(
+        'Naskah dan caption ini telah disimpan ke Contoh Gaya (DNA Kreator) Anda.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyimpan contoh gaya ke profil.',
+      );
+    } finally {
+      setSavingStyleSample(false);
+    }
+  };
+
+  const handleRetry = async () => {
+    if (!job || retrying) return;
+    setRetrying(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{
+        job: JobDetailDto;
+        resumedFromStage: string;
+      }>(`/api/jobs/${encodeURIComponent(job.id)}/retry`, {
+        method: 'POST',
+      });
+      setJob(res.job);
+      setSuccessMsg('Proyek dipulihkan ke tahap sebelumnya.');
+      await loadJobBundle({ silent: true });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengulang proses proyek.',
+      );
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const handleDeleteJob = async () => {
+    if (!job || deleting) return;
+    setDeleting(true);
+    setErrorMsg(null);
+    try {
+      await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}`, {
+        method: 'DELETE',
+      });
+      router.push('/');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghapus proyek.',
+      );
+      setDeleting(false);
+    }
+  };
+
+  const handleCopyScriptCaption = async () => {
+    if (!cleanCaptionForScriptOnly) return;
+    try {
+      await copyTextToClipboard(cleanCaptionForScriptOnly);
+      setCopiedScriptCaption(true);
+      window.setTimeout(() => setCopiedScriptCaption(false), 2500);
+    } catch {
+      setErrorMsg('Gagal menyalin otomatis. Salin teks di kotak caption.');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-16 animate-pulse rounded-2xl bg-white" />
+        <div className="h-64 animate-pulse rounded-2xl bg-white" />
+      </div>
+    );
+  }
+
+  if (!job) {
+    return (
+      <div className="space-y-4">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-900"
+        >
+          {errorMsg || 'Proyek video tidak ditemukan.'}
+        </div>
+        <Link
+          href="/"
+          className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E7E5E4] bg-white px-4 py-2 text-xs font-semibold text-[#18181B]"
+        >
+          ← Kembali ke Beranda
+        </Link>
+      </div>
+    );
+  }
+
+  const statusMeta = JOB_STATUS_META[job.status];
+  const displayTitle =
+    job.title?.trim() ||
+    job.hook_text?.trim() ||
+    job.input_text?.trim() ||
+    'Proyek Video';
+
+  const hasVoiceNoteInput = inputs.some(
+    (item) => item.input_type === 'voice_note_audio',
+  );
+
+  return (
+    <div className="space-y-5">
+      <header className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Link
+            href="/"
+            className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#18181B]"
+          >
+            ← Beranda
+          </Link>
+          <span
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
+          >
+            {statusMeta.label}
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <p className="text-xs font-semibold tracking-wide text-[#E11D48] uppercase">
+            {getModeLabel(job.mode)}
+          </p>
+          <h1 className="text-xl font-bold tracking-tight text-[#18181B]">
+            {displayTitle}
+          </h1>
+          <p className="text-xs text-[#78716C]">
+            Diperbarui {formatShortDateTimeId(job.updated_at || job.created_at)}
+          </p>
+        </div>
+      </header>
+
+      {errorMsg ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+        >
+          {errorMsg}
+        </div>
+      ) : null}
+
+      {successMsg ? (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+        >
+          {successMsg}
+        </div>
+      ) : null}
+
+      {job.status === 'idea_received' ? (
+        <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+          <h2 className="text-base font-bold text-[#18181B]">
+            Sedang Menyusun Draf Naskah...
+          </h2>
+          <p className="text-xs leading-relaxed text-[#57534E]">
+            Ide Anda sedang diproses sesuai gaya bahasa kreator. Halaman ini diperbarui otomatis.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadJobBundle()}
+            className="min-h-[44px] rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
+          >
+            🔄 Segarkan Status
+          </button>
+        </section>
+      ) : null}
+
+      {job.status === 'awaiting_script_approval' ? (
+        <Gate1ScriptReview
+          mode={job.mode}
+          audioMode={job.audio_mode}
+          job={job}
+          onSubmit={handleApproveScript}
+          onSaveDraft={handleSaveDraft}
+          submitting={submittingGate1}
+          savingDraft={savingDraft}
+        />
+      ) : null}
+
+      {job.status === 'script_ready' ? (
+        <div className="space-y-4">
+          <VlogTeleprompterPanel
+            jobId={job.id}
+            talkingPoints={talkingPoints}
+            voiceoverScript={job.voiceover_script}
+            hookText={job.hook_text}
+            soundNote={job.sound_note}
+            productLinkNote={job.product_link_note}
+            inputs={inputs}
+            showUpload={false}
+          />
+
+          <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#18181B]">
+                Caption Siap Salin (1-Tap)
+              </h2>
+              <button
+                type="button"
+                onClick={() => void handleCopyScriptCaption()}
+                className="min-h-[44px] rounded-xl bg-[#E11D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BE123C]"
+              >
+                {copiedScriptCaption ? '✓ Tersalin' : '📋 Salin Caption'}
+              </button>
+            </div>
+            <pre className="whitespace-pre-wrap rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5 font-sans text-xs leading-relaxed text-[#18181B]">
+              {cleanCaptionForScriptOnly || 'Belum ada caption.'}
+            </pre>
+            <button
+              type="button"
+              disabled={isAdminAssist || publishing}
+              onClick={() => void handleMarkPublished()}
+              className="min-h-[44px] w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              ✅ Tandai Sudah Tayang di TikTok
+            </button>
+            {isAdminAssist ? (
+              <p className="text-xs text-amber-900">
+                Tombol publish dikunci selama Mode Bantuan Admin aktif.
+              </p>
+            ) : null}
+          </section>
+        </div>
+      ) : null}
+
+      {job.status === 'awaiting_footage' ? (
+        <VlogTeleprompterPanel
+          jobId={job.id}
+          talkingPoints={talkingPoints}
+          voiceoverScript={job.voiceover_script}
+          hookText={job.hook_text}
+          soundNote={job.sound_note}
+          productLinkNote={job.product_link_note}
+          inputs={inputs}
+          showUpload={true}
+          onUploadSuccess={handleVlogUploadSuccess}
+        />
+      ) : null}
+
+      {job.status === 'generating_visuals' ||
+      job.status === 'awaiting_visual_approval' ? (
+        <div className="space-y-4">
+          {job.mode === 'product_promo' &&
+          job.audio_mode === 'creator_voice_note' ? (
+            <section className="space-y-2.5 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+              <h2 className="text-sm font-bold text-[#18181B]">
+                Voice Note Asli Narator
+              </h2>
+              <p className="text-xs text-[#57534E]">
+                {hasVoiceNoteInput
+                  ? 'Voice note asli sudah terpasang pada proyek ini. Anda dapat mengunggah file pengganti jika diperlukan.'
+                  : 'Unggah rekaman suara asli Anda (M4A, MP3, OGG, WebM, maks. 50 MB) sebelum merender video.'}
+              </p>
+              <input
+                type="file"
+                aria-label="Unggah Voice Note Asli"
+                accept="audio/mp4,audio/m4a,audio/ogg,audio/webm,audio/mpeg,.m4a,.mp3,.ogg,.opus,.webm"
+                disabled={uploadingVoiceNote}
+                onChange={(e) =>
+                  void handleVoiceNoteUpload(e.target.files?.[0])
+                }
+                className="block min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#18181B] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+              />
+            </section>
+          ) : null}
+
+          <SceneStoryboardPanel
+            jobId={job.id}
+            mode={job.mode}
+            jobStatus={job.status}
+            scenes={scenes}
+            assets={assets}
+            onSceneUpdated={(updatedScene) =>
+              setScenes((prev) =>
+                prev.map((s) => (s.id === updatedScene.id ? updatedScene : s)),
+              )
+            }
+            onStartRender={handleStartFullRender}
+            startingRender={startingRender}
+          />
+        </div>
+      ) : null}
+
+      {job.status === 'rendering_video' ? (
+        <section className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5 shadow-xs">
+          <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+            Merender Video 9:16
+          </span>
+          <h2 className="text-base font-bold text-[#18181B]">
+            Video Anda Sedang Dirakit...
+          </h2>
+          <p className="text-xs leading-relaxed text-[#57534E]">
+            Worker sedang menggabungkan gambar, suara, dan subtitle. Proses ini biasanya memakan waktu 1–2 menit. Anda akan mendapat notifikasi saat selesai.
+          </p>
+          <button
+            type="button"
+            onClick={() => void loadJobBundle()}
+            className="min-h-[44px] rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
+          >
+            🔄 Cek Status Render Sekarang
+          </button>
+        </section>
+      ) : null}
+
+      {job.status === 'awaiting_video_approval' ||
+      job.status === 'scheduled' ||
+      job.status === 'published' ? (
+        <VideoPreviewAndSubtitleEditor
+          isAdminAssist={isAdminAssist}
+          isAigc={job.is_aigc}
+          videoUrl={job.final_video_url}
+          durationSec={job.duration_sec}
+          jobStatus={job.status}
+          title={job.title}
+          caption={job.caption_text ?? ''}
+          hashtags={job.hashtags ?? []}
+          soundNote={job.sound_note ?? ''}
+          productNote={job.product_link_note ?? ''}
+          bufferConnected={Boolean(profile?.buffer_connected)}
+          defaultPublishMode={profile?.default_publish_mode ?? 'notify_me'}
+          subtitles={subtitles}
+          onSaveSubtitles={handleSaveSubtitles}
+          onPublish={handlePublish}
+          onMarkPublished={handleMarkPublished}
+          onSaveStyleSample={handleSaveStyleSample}
+          renderingSubtitles={renderingSubtitles}
+          publishing={publishing}
+          savingStyleSample={savingStyleSample}
+          styleSaved={styleSaved}
+        />
+      ) : null}
+
+      {job.status === 'archived' ? (
+        <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+          <h2 className="text-base font-bold text-[#18181B]">
+            Proyek Diarsipkan
+          </h2>
+          <p className="text-xs leading-relaxed text-[#57534E]">
+            Proyek ini telah selesai masa simpannya atau diarsipkan. Caption terakhir masih bisa Anda salin di bawah.
+          </p>
+          {cleanCaptionForScriptOnly ? (
+            <pre className="whitespace-pre-wrap rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3 font-sans text-xs text-[#18181B]">
+              {cleanCaptionForScriptOnly}
+            </pre>
+          ) : null}
+        </section>
+      ) : null}
+
+      {job.status === 'failed' ? (
+        <section className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-5 shadow-xs">
+          <h2 className="text-base font-bold text-rose-950">
+            Proses Terhenti Sementara
+          </h2>
+          <p className="text-xs leading-relaxed text-rose-900">
+            {job.error_message ||
+              'Terjadi kendala saat memproses proyek ini. Anda dapat mencoba ulang dari tahap terakhir.'}
+          </p>
+          {job.last_failed_stage ? (
+            <p className="text-[11px] font-medium text-rose-800">
+              Tahap terakhir: {JOB_STATUS_META[job.last_failed_stage as JobDetailDto['status']]?.label ?? job.last_failed_stage}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={() => void handleRetry()}
+            className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+          >
+            {retrying ? 'Memulihkan Proyek...' : '🔄 Coba Lagi'}
+          </button>
+        </section>
+      ) : null}
+
+      <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-[#78716C]">Kelola proyek ini</p>
+          {confirmDelete ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+                className="min-h-[44px] rounded-xl border border-[#D6D3D1] px-3 py-2 text-xs font-semibold text-[#57534E]"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleDeleteJob()}
+                className="min-h-[44px] rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+              >
+                {deleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="min-h-[44px] rounded-xl border border-[#E7E5E4] px-3.5 py-2 text-xs font-semibold text-[#57534E] hover:border-rose-300 hover:text-rose-700"
+            >
+              Hapus Proyek
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

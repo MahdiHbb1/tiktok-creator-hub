@@ -76,6 +76,83 @@ export interface ContentJobDto {
   updated_at: string;
 }
 
+export interface JobDetailDto extends ContentJobDto {
+  input_reference_url: string | null;
+  selected_asset_ids: string[];
+  voiceover_script: string | null;
+  talking_points_json: unknown;
+  hashtags: string[];
+  sound_note: string | null;
+  product_link_note: string | null;
+  final_video_path: string | null;
+  final_video_url: string | null;
+  last_failed_stage: string | null;
+}
+
+export type SceneVisualTypeValue =
+  | 'locked_product_photo'
+  | 'user_clip'
+  | 'ai_image'
+  | 'html_motion_card';
+
+export type MotionPresetValue =
+  | 'zoom_in'
+  | 'zoom_out'
+  | 'pan_left'
+  | 'pan_right'
+  | 'static_card';
+
+export interface JobSceneDto {
+  id: string;
+  job_id: string;
+  creator_id: string;
+  scene_index: number;
+  duration_sec: number;
+  narration_text: string;
+  on_screen_text: string;
+  visual_type: SceneVisualTypeValue;
+  visual_prompt: string;
+  asset_id: string | null;
+  job_input_id: string | null;
+  generated_media_path: string | null;
+  motion_preset: MotionPresetValue;
+  approved: boolean;
+}
+
+export type EphemeralInputTypeValue =
+  | 'product_clip'
+  | 'vlog_take'
+  | 'voice_note_audio'
+  | 'ref_screen_recording';
+
+export interface JobInputDto {
+  id: string;
+  job_id: string;
+  creator_id: string;
+  input_type: EphemeralInputTypeValue;
+  storage_path: string;
+  mime_type: string;
+  file_size_bytes: number;
+  deleted_at: string | null;
+  created_at: string;
+  signedUrl?: string | null;
+}
+
+export interface JobSubtitleWordDto {
+  word: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface JobSubtitleDto {
+  id?: string;
+  segment_index: number;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  words_json?: JobSubtitleWordDto[];
+}
+
 export interface BufferConfigDto {
   connected: boolean;
   channelId: string | null;
@@ -355,4 +432,141 @@ export function notifyAssistStateChanged(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ASSIST_CHANGED_EVENT));
   }
+}
+
+export const MAX_EPHEMERAL_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export const MOTION_PRESET_OPTIONS: ReadonlyArray<{
+  value: MotionPresetValue;
+  label: string;
+}> = [
+  { value: 'zoom_in', label: 'Zoom Masuk' },
+  { value: 'zoom_out', label: 'Zoom Keluar' },
+  { value: 'pan_left', label: 'Geser Kiri' },
+  { value: 'pan_right', label: 'Geser Kanan' },
+  { value: 'static_card', label: 'Kartu Diam' },
+];
+
+export function formatCleanCaptionForCopy(
+  captionText: string | null | undefined,
+  hashtags: readonly string[] | null | undefined,
+): string {
+  const cleanCaption = (captionText ?? '').trim();
+  const normalizedTags = (hashtags ?? [])
+    .map((tag) => tag.trim())
+    .filter((tag) => tag.length > 0)
+    .map((tag) => (tag.startsWith('#') ? tag : `#${tag}`));
+  const tagsLine = normalizedTags.join(' ');
+  if (cleanCaption && tagsLine) {
+    return `${cleanCaption}\n\n${tagsLine}`;
+  }
+  return cleanCaption || tagsLine;
+}
+
+export function parseTalkingPoints(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter((item) => item.length > 0);
+}
+
+export function formatMsToTimestamp(ms: number): string {
+  const safeMs = Math.max(0, Math.round(ms));
+  const totalSec = Math.floor(safeMs / 1000);
+  const tenths = Math.floor((safeMs % 1000) / 100);
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<void> {
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === 'function'
+  ) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.setAttribute('readonly', '');
+  el.style.position = 'absolute';
+  el.style.left = '-9999px';
+  document.body.appendChild(el);
+  el.select();
+  document.execCommand('copy');
+  document.body.removeChild(el);
+}
+
+export async function uploadJobEphemeralInput(params: {
+  jobId: string;
+  inputType: EphemeralInputTypeValue;
+  file: File;
+  allowedMimePrefixes?: readonly string[];
+}): Promise<{ input: JobInputDto; jobStatus: JobStatusValue }> {
+  const { jobId, inputType, file, allowedMimePrefixes } = params;
+  const rawMime = (file.type || '').split(';')[0].trim().toLowerCase();
+  if (!rawMime) {
+    throw new Error('Tipe file tidak dikenali. Gunakan MP4, MOV, WebM, atau audio M4A/MP3/OGG.');
+  }
+  if (
+    allowedMimePrefixes &&
+    !allowedMimePrefixes.some((prefix) => rawMime.startsWith(prefix))
+  ) {
+    throw new Error('Format file tidak sesuai untuk unggahan ini.');
+  }
+  if (file.size <= 0) {
+    throw new Error('File unggahan kosong. Pilih file yang valid.');
+  }
+  if (file.size > MAX_EPHEMERAL_UPLOAD_BYTES) {
+    throw new Error(
+      'Ukuran file melebihi batas maksimal 50 MB. Kompres file terlebih dahulu.',
+    );
+  }
+
+  const issueRes = await apiFetch<{
+    uploadUrl: string;
+    token: string | null;
+    storagePath: string;
+    inputId: string;
+  }>(`/api/jobs/${encodeURIComponent(jobId)}/inputs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'create_upload_url',
+      inputType,
+      mimeType: rawMime,
+      fileSizeBytes: file.size,
+    }),
+  });
+
+  const putRes = await fetch(issueRes.uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': rawMime,
+    },
+    body: file,
+  });
+
+  if (!putRes.ok) {
+    throw new Error('Gagal mengunggah file ke penyimpanan sementara.');
+  }
+
+  return apiFetch<{ input: JobInputDto; jobStatus: JobStatusValue }>(
+    `/api/jobs/${encodeURIComponent(jobId)}/inputs`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'confirm',
+        inputId: issueRes.inputId,
+        inputType,
+        mimeType: rawMime,
+        fileSizeBytes: file.size,
+        storagePath: issueRes.storagePath,
+      }),
+    },
+  );
 }

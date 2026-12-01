@@ -3,12 +3,14 @@ import { z } from 'zod';
 import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import {
+  ADMIN_ASSIST_COOKIE_NAME,
   clearAdminAssistCookie,
   createPostgresAdminAssistStore,
   enforceAuthRateLimit,
   ForbiddenError,
   getAssistCookieFromHeader,
   jsonError,
+  parseCookieHeader,
   resolveActorFromRequest,
   setAdminAssistCookie,
   signAssistCookie,
@@ -53,6 +55,114 @@ async function resolveActor(
       };
     },
   });
+}
+
+export async function GET(req: Request): Promise<NextResponse> {
+  try {
+    const env = getEnv();
+    const admin = createSupabaseAdminClient(env);
+    const assistStore = createPostgresAdminAssistStore(admin);
+    const { actorId, role, cookieHeader } = await resolveActor(
+      req,
+      assistStore,
+      env.APP_SIGNING_SECRET,
+    );
+    const now = new Date();
+    const jar = parseCookieHeader(cookieHeader);
+
+    let isAdminAssist = false;
+    let effectiveCreatorId = actorId;
+    let assistSessionId: string | null = null;
+    let targetName: string | null = null;
+    let expiresAtIso: string | null = null;
+    let shouldClearAssistCookie = false;
+
+    if (jar[ADMIN_ASSIST_COOKIE_NAME]) {
+      const assistCookie = getAssistCookieFromHeader(
+        cookieHeader,
+        env.APP_SIGNING_SECRET,
+        now,
+      );
+      const activeSession =
+        assistCookie && role === 'admin' && assistCookie.adminId === actorId
+          ? await assistStore.getActiveAssistSession(
+              assistCookie.assistSessionId,
+              actorId,
+              now,
+            )
+          : null;
+
+      if (
+        assistCookie &&
+        activeSession &&
+        activeSession.target_creator_id === assistCookie.targetCreatorId
+      ) {
+        const { data: targetRow } = await admin
+          .from('creators')
+          .select('id, display_name, allow_admin_assist')
+          .eq('id', activeSession.target_creator_id)
+          .maybeSingle();
+
+        if (targetRow && targetRow.allow_admin_assist) {
+          isAdminAssist = true;
+          effectiveCreatorId = targetRow.id;
+          assistSessionId = activeSession.id;
+          targetName = targetRow.display_name || 'Kreator';
+          expiresAtIso = activeSession.expires_at.toISOString();
+        } else {
+          shouldClearAssistCookie = true;
+        }
+      } else {
+        shouldClearAssistCookie = true;
+      }
+    }
+
+    let optInCreators: Array<{
+      id: string;
+      display_name: string;
+      default_mode: string;
+      onboarding_completed: boolean;
+    }> = [];
+
+    if (role === 'admin') {
+      const { data: creatorsData } = await admin
+        .from('creators')
+        .select('id, display_name, default_mode, onboarding_completed')
+        .eq('allow_admin_assist', true)
+        .neq('id', actorId)
+        .order('display_name', { ascending: true });
+      optInCreators = (creatorsData ?? []) as typeof optInCreators;
+    }
+
+    const res = NextResponse.json(
+      {
+        isAdminAssist,
+        actorId,
+        effectiveCreatorId,
+        role,
+        assistSessionId,
+        targetName,
+        expiresAtIso,
+        optInCreators,
+      },
+      {
+        status: 200,
+        headers: { 'Cache-Control': 'no-store' },
+      },
+    );
+    if (shouldClearAssistCookie) {
+      clearAdminAssistCookie(res);
+    }
+    return res;
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      return jsonError('Sesi login tidak valid atau telah kedaluwarsa.', 401);
+    }
+    return jsonError(
+      'Terjadi kesalahan pada server. Silakan coba lagi.',
+      500,
+    );
+  }
 }
 
 export async function POST(req: Request): Promise<NextResponse> {

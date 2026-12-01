@@ -272,6 +272,38 @@ CREATE TRIGGER trg_creators_updated_at
   BEFORE UPDATE ON public.creators
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
+-- Prevent authenticated/anon self-escalation on creators.role and direct mutation of sensitive server-managed columns
+CREATE OR REPLACE FUNCTION public.guard_creators_sensitive_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+  IF current_user IN ('anon', 'authenticated') THEN
+    IF TG_OP = 'INSERT' THEN
+      IF NEW.role IS DISTINCT FROM 'creator' THEN
+        RAISE EXCEPTION 'Forbidden: cannot set creators.role directly';
+      END IF;
+      IF NEW.telegram_user_id IS NOT NULL OR NEW.buffer_token_enc IS NOT NULL THEN
+        RAISE EXCEPTION 'Forbidden: cannot set sensitive creator columns directly';
+      END IF;
+    ELSIF TG_OP = 'UPDATE' THEN
+      IF NEW.role IS DISTINCT FROM OLD.role THEN
+        RAISE EXCEPTION 'Forbidden: cannot modify creators.role';
+      END IF;
+      IF NEW.telegram_user_id IS DISTINCT FROM OLD.telegram_user_id
+         OR NEW.buffer_token_enc IS DISTINCT FROM OLD.buffer_token_enc THEN
+        RAISE EXCEPTION 'Forbidden: cannot modify sensitive creator columns directly';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_creators_guard_sensitive_columns
+  BEFORE INSERT OR UPDATE ON public.creators
+  FOR EACH ROW EXECUTE FUNCTION public.guard_creators_sensitive_columns();
+
 CREATE TRIGGER trg_telegram_drafts_updated_at
   BEFORE UPDATE ON public.telegram_drafts
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -299,13 +331,25 @@ ALTER TABLE public.daily_briefs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.magic_link_nonces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.auth_rate_limits ENABLE ROW LEVEL SECURITY;
 
--- RLS Policies: creators (id = auth.uid())
+-- RLS Policies: creators (id = auth.uid(), immutable role & server-managed sensitive columns for authenticated users)
 CREATE POLICY creators_select_own ON public.creators
   FOR SELECT USING (id = auth.uid());
 CREATE POLICY creators_insert_own ON public.creators
-  FOR INSERT WITH CHECK (id = auth.uid());
+  FOR INSERT WITH CHECK (
+    id = auth.uid()
+    AND role = 'creator'
+    AND telegram_user_id IS NULL
+    AND buffer_token_enc IS NULL
+  );
 CREATE POLICY creators_update_own ON public.creators
-  FOR UPDATE USING (id = auth.uid()) WITH CHECK (id = auth.uid());
+  FOR UPDATE
+  USING (id = auth.uid())
+  WITH CHECK (
+    id = auth.uid()
+    AND role = (SELECT c.role FROM public.creators c WHERE c.id = auth.uid())
+    AND telegram_user_id IS NOT DISTINCT FROM (SELECT c.telegram_user_id FROM public.creators c WHERE c.id = auth.uid())
+    AND buffer_token_enc IS NOT DISTINCT FROM (SELECT c.buffer_token_enc FROM public.creators c WHERE c.id = auth.uid())
+  );
 
 -- RLS Policies: creator_assets
 CREATE POLICY creator_assets_own ON public.creator_assets

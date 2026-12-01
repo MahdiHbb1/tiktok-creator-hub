@@ -65,4 +65,17 @@ describe('0001_init_schema.sql', () => {
   it('allows shared public trend_notes (creator_id IS NULL) and creator-owned trend_notes in RLS select policy', () => {
     expect(sql).toMatch(/creator_id\s+IS\s+NULL\s+OR\s+creator_id\s*=\s*auth\.uid\(\)/i);
   });
+
+  it('blocks authenticated self-escalation on creators.role and sensitive columns', () => {
+    expect(sql).toMatch(
+      /CREATE POLICY\s+creators_insert_own[\s\S]*WITH CHECK\s*\([\s\S]*role\s*=\s*'creator'/i,
+    );
+    expect(sql).toMatch(
+      /CREATE POLICY\s+creators_update_own[\s\S]*WITH CHECK\s*\([\s\S]*role\s*=\s*\(\s*SELECT\s+c\.role\s+FROM\s+public\.creators\s+c\s+WHERE\s+c\.id\s*=\s*auth\.uid\(\)\s*\)/i,
+    );
+    expect(sql).toMatch(
+      /CREATE TRIGGER\s+trg_creators_guard_sensitive_columns[\s\S]*BEFORE INSERT OR UPDATE ON public\.creators/i,
+    );
+    expect(sql).toMatch(/NEW\.role\s+IS DISTINCT FROM\s+OLD\.role/i);
+  });
 });

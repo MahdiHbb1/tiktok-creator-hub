@@ -25,6 +25,10 @@ import {
   buildBlueprintPromptGuidance,
   stripBannedAiCliches,
 } from '@/lib/prompt/prompts-catalog';
+import type {
+  ClaimBasis,
+  MarketingAngle,
+} from '@/lib/prompt/affiliate-strategy';
 import { extractTikTokReference } from '@/lib/prompt/reference-analyzer';
 
 const BRIEF_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,6 +65,8 @@ export interface CreateJobInput {
   inputReferenceUrl?: string | null;
   referenceManualNotes?: string;
   selectedAssetIds?: string[];
+  marketingAngle?: MarketingAngle;
+  claimBasis?: ClaimBasis;
   voiceNote?: {
     bytes: Uint8Array;
     mimeType: string;
@@ -359,7 +365,10 @@ export async function createJobAndDraftBlueprint(
     );
   }
 
-  const guidance = buildBlueprintPromptGuidance(mode, audioMode);
+  const guidance = buildBlueprintPromptGuidance(mode, audioMode, {
+    marketingAngle: input.marketingAngle,
+    claimBasis: input.claimBasis,
+  });
   const promptInputText = [
     combinedInputText || 'Buat konsep konten terbaik berdasarkan aset dan referensi tersedia.',
     `Panduan Mode:\n${guidance}`,

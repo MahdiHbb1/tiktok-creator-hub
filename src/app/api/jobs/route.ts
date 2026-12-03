@@ -18,6 +18,10 @@ import {
   createSupabaseBlueprintDeps,
 } from '@/lib/prompt/blueprint-service';
 import {
+  ClaimBasisSchema,
+  MarketingAngleSchema,
+} from '@/lib/prompt/affiliate-strategy';
+import {
   assertJobEphemeralStoragePath,
   extensionForEphemeralMime,
   handleJobApiError,
@@ -45,6 +49,10 @@ const CreateJobBodySchema = z
     reference_manual_notes: z.string().max(4000).optional(),
     selectedAssetIds: z.array(z.string().uuid()).max(10).optional(),
     selected_asset_ids: z.array(z.string().uuid()).max(10).optional(),
+    marketingAngle: MarketingAngleSchema.optional(),
+    marketing_angle: MarketingAngleSchema.optional(),
+    claimBasis: ClaimBasisSchema.optional(),
+    claim_basis: ClaimBasisSchema.optional(),
   })
   .transform((val) => ({
     mode: val.mode,
@@ -58,6 +66,8 @@ const CreateJobBodySchema = z
     referenceManualNotes:
       val.referenceManualNotes ?? val.reference_manual_notes,
     selectedAssetIds: val.selectedAssetIds ?? val.selected_asset_ids,
+    marketingAngle: val.marketingAngle ?? val.marketing_angle,
+    claimBasis: val.claimBasis ?? val.claim_basis,
   }));
 
 type CreateJobBody = z.infer<typeof CreateJobBodySchema>;
@@ -155,6 +165,12 @@ async function parseCreateJobRequest(req: Request): Promise<{
       'reference_manual_notes',
     ),
     selectedAssetIds: readFormAssetIds(formData),
+    marketingAngle: readOptionalFormString(
+      formData,
+      'marketingAngle',
+      'marketing_angle',
+    ),
+    claimBasis: readOptionalFormString(formData, 'claimBasis', 'claim_basis'),
   };
 
   const parsed = CreateJobBodySchema.safeParse(rawBody);

@@ -2151,4 +2151,50 @@ describe('job API routes', () => {
     expect(removedEphemeral).toEqual(expect.arrayContaining([inputPath, scenePath]));
     expect(removedRenders).toEqual(expect.arrayContaining([finalPath, basePath]));
   });
+
+  it('POST /api/jobs accepts marketingAngle and claimBasis in JSON and FormData while rejecting invalid enum values with 400', async () => {
+    const c1Cookie = cookieForCreator(CREATOR_1);
+
+    const badRes = await jobsPost(
+      new Request('https://app.example.test/api/jobs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          mode: 'product_promo',
+          inputText: 'Promo kopi',
+          marketingAngle: 'invalid_angle',
+        }),
+      }),
+    );
+    expect(badRes.status).toBe(400);
+
+    const okJsonRes = await jobsPost(
+      new Request('https://app.example.test/api/jobs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: c1Cookie },
+        body: JSON.stringify({
+          mode: 'product_promo',
+          inputText: 'Promo kopi tubruk 25rb',
+          marketingAngle: 'price_value',
+          claimBasis: 'research_and_specs',
+        }),
+      }),
+    );
+    expect(okJsonRes.status).toBe(201);
+
+    const form = new FormData();
+    form.append('mode', 'vlog_affiliate');
+    form.append('inputText', 'Review harian kopi tubruk');
+    form.append('marketingAngle', 'daily_routine');
+    form.append('claimBasis', 'first_hand_experience');
+
+    const okFormRes = await jobsPost(
+      new Request('https://app.example.test/api/jobs', {
+        method: 'POST',
+        headers: { cookie: c1Cookie },
+        body: form,
+      }),
+    );
+    expect(okFormRes.status).toBe(201);
+  });
 });

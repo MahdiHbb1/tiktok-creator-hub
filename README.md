@@ -175,7 +175,7 @@ curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
 
 ## Testing & Quality Gates
 
-The codebase ships with **185 automated tests across 28 test suites** (security, auth, RLS migration invariants, SSRF guard, Gemini adapter, Indonesian Humanizer, FFmpeg command builders, Telegram draft collector, retention cleanup, and mobile PWA UI guards):
+The codebase ships with **197 automated tests across 29 test suites** (security, auth, RLS migration invariants, SSRF guard, Gemini adapter, Indonesian Humanizer, Affiliate Opportunity Scorer & TikTok Shop overclaim compliance, MIT kinetic motion cards, FFmpeg `xfade` command builders, Telegram draft collector, retention cleanup, and mobile PWA UI guards):
 
 ```bash
 npm test              # Vitest (node + jsdom suites)
@@ -189,9 +189,9 @@ npm run build         # Production Next.js build
 ## Roadmap
 
 - **V1 (Shipped on `main`):** Multi-tenant RLS auth & invite gate, 3 creator modes (`product_promo`, `vlog_affiliate`, `faceless_ai`), Product-Lock, Humanizer Indonesia engine, least-privilege GitHub Actions FFmpeg/Playwright/`edge-tts`/`faster-whisper` worker, encrypted Buffer Free BYOK, Telegram Bot `/link` + Active Draft Collector, and anti-slop mobile-native PWA.
-- **V1.5 (Next):**
-  - **Remotion / `Remocn` Motion Graphics Worker:** Programmatic kinetic typography, smooth transitions, and animated scenes inside GitHub Actions (still `$0/mo`).
-  - **Product Opportunity Scoring & Marketing Angle Selector:** Structured product angle evaluation and explicit separation of research-backed vs first-hand creator claims before script generation.
+- **V1.5 (Implemented on `feat/v1.5-remocn-affiliate`):**
+  - **MIT Kinetic Motion Graphics & FFmpeg `xfade` Transitions:** 4 deterministic pure-CSS `--p` motion card templates (`kinetic_hook`, `promo_price_drop`, `step_list_reveal`, `editorial_quote`) with zero `<script>` tags, multi-frame headless Playwright capture inside GitHub Actions, and `cut` / `fade` / `slideleft` / `wipeleft` scene transitions with synced `acrossfade` audio (still `$0/mo` & 100% MIT licensed).
+  - **Affiliate Opportunity Scoring, Marketing Angles & Claim Basis Separation:** Deterministic `0-100` readiness scorer + `/api/creator/opportunity-score` with Indonesian TikTok Shop overclaim warnings, 6 marketing angle presets, and explicit separation of `research_and_specs` vs `first_hand_experience` claims inside the mobile PWA and prompt engine.
 - **V2 (Planned):**
   - `WhatsAppCloudAdapter` plugged into the existing `ChatAdapter` interface.
   - Optional local GPU render mode (ComfyUI / FLUX) for creators with local hardware.

@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="TikTok Creator Hub — Zero-Cost Multi-Tenant AI Video Studio">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141416"/>
+      <stop offset="100%" stop-color="#1F1D1B"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#FAF9F6" fill-opacity="0.06"/>
+    </pattern>
+  </defs>
+
+  <!-- Base studio frame -->
+  <rect width="1200" height="340" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="340" rx="20" fill="url(#dots)"/>
+  <rect x="0.75" y="0.75" width="1198.5" height="338.5" rx="19.25" fill="none" stroke="#FAF9F6" stroke-opacity="0.1" stroke-width="1.5"/>
+
+  <!-- Subtle right-side vertical 9:16 phone frame preview motif -->
+  <g transform="translate(880, 42)">
+    <rect x="0" y="0" width="252" height="256" rx="18" fill="#23211F" stroke="#FAF9F6" stroke-opacity="0.12" stroke-width="1.2"/>
+    <!-- 9:16 preview viewport -->
+    <rect x="16" y="16" width="108" height="192" rx="12" fill="#121214" stroke="#FAF9F6" stroke-opacity="0.12" stroke-width="1"/>
+    <rect x="26" y="28" width="44" height="14" rx="4" fill="#E11D48" fill-opacity="0.22"/>
+    <text x="48" y="38" text-anchor="middle" fill="#FDA4AF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" font-weight="600">9:16</text>
+    <!-- Simulated karaoke subtitle lines inside preview -->
+    <rect x="26" y="150" width="88" height="10" rx="4" fill="#FAF9F6" fill-opacity="0.88"/>
+    <rect x="34" y="166" width="72" height="10" rx="4" fill="#E11D48"/>
+    <rect x="26" y="182" width="60" height="8" rx="4" fill="#FAF9F6" fill-opacity="0.35"/>
+
+    <!-- Pipeline status cards beside 9:16 frame -->
+    <g transform="translate(138, 20)">
+      <rect x="0" y="0" width="98" height="44" rx="10" fill="#18181B" stroke="#FAF9F6" stroke-opacity="0.1"/>
+      <text x="12" y="18" fill="#A8A29E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">GATE 1</text>
+      <text x="12" y="33" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700">Humanizer ID</text>
+
+      <rect x="0" y="54" width="98" height="44" rx="10" fill="#18181B" stroke="#FAF9F6" stroke-opacity="0.1"/>
+      <text x="12" y="72" fill="#A8A29E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">GATE 2</text>
+      <text x="12" y="87" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700">Product-Lock</text>
+
+      <rect x="0" y="108" width="98" height="44" rx="10" fill="#18181B" stroke="#FAF9F6" stroke-opacity="0.1"/>
+      <text x="12" y="126" fill="#A8A29E" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9" font-weight="600">WORKER</text>
+      <text x="12" y="141" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="11" font-weight="700">FFmpeg 9:16</text>
+
+      <rect x="0" y="162" width="98" height="26" rx="8" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-opacity="0.35"/>
+      <text x="49" y="179" text-anchor="middle" fill="#6EE7B7" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" font-weight="600">COST: $0/MO</text>
+    </g>
+
+    <!-- Bottom bar indicator -->
+    <rect x="16" y="224" width="220" height="16" rx="6" fill="#18181B"/>
+    <rect x="22" y="229" width="52" height="6" rx="3" fill="#E11D48"/>
+    <rect x="82" y="229" width="42" height="6" rx="3" fill="#FAF9F6" fill-opacity="0.22"/>
+    <rect x="132" y="229" width="42" height="6" rx="3" fill="#FAF9F6" fill-opacity="0.22"/>
+    <rect x="182" y="229" width="48" height="6" rx="3" fill="#FAF9F6" fill-opacity="0.22"/>
+  </g>
+
+  <!-- Left brand lockup & copy -->
+  <g transform="translate(64, 64)">
+    <!-- BrandMark -->
+    <rect x="0" y="0" width="52" height="52" rx="14" fill="#FAF9F6"/>
+    <rect x="13" y="14" width="6.5" height="24" rx="3.25" fill="#E11D48"/>
+    <path d="M24.5 16.5c0-1.5 1.65-2.4 2.92-1.6l11.2 7.2a1.9 1.9 0 0 1 0 3.2l-11.2 7.2c-1.27.8-2.92-.1-2.92-1.6V16.5Z" fill="#18181B"/>
+
+    <text x="68" y="24" fill="#A8A29E" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" letter-spacing="1.2">MULTI-TENANT AI VIDEO STUDIO</text>
+    <text x="68" y="45" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="22" font-weight="700">TikTok Creator Hub</text>
+
+    <!-- Main headline -->
+    <text x="0" y="114" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="38" font-weight="700" letter-spacing="-0.8">From rough idea to 9:16 TikTok</text>
+    <text x="0" y="154" fill="#D6D3D1" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="18" font-weight="400">Mobile-first PWA + Telegram bot with Postgres RLS, Product-Lock,</text>
+    <text x="0" y="180" fill="#D6D3D1" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="18" font-weight="400">and stateless GitHub Actions rendering — built to run at $0/month.</text>
+
+    <!-- Mode tags -->
+    <g transform="translate(0, 206)">
+      <rect x="0" y="0" width="142" height="32" rx="8" fill="#FAF9F6" fill-opacity="0.08" stroke="#FAF9F6" stroke-opacity="0.16"/>
+      <text x="71" y="20" text-anchor="middle" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Product Promo</text>
+
+      <rect x="154" y="0" width="134" height="32" rx="8" fill="#FAF9F6" fill-opacity="0.08" stroke="#FAF9F6" stroke-opacity="0.16"/>
+      <text x="221" y="20" text-anchor="middle" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Vlog Affiliate</text>
+
+      <rect x="300" y="0" width="122" height="32" rx="8" fill="#FAF9F6" fill-opacity="0.08" stroke="#FAF9F6" stroke-opacity="0.16"/>
+      <text x="361" y="20" text-anchor="middle" fill="#FAF9F6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12.5" font-weight="600">Faceless AI</text>
+
+      <rect x="434" y="0" width="150" height="32" rx="8" fill="#E11D48" fill-opacity="0.18" stroke="#E11D48" stroke-opacity="0.45"/>
+      <text x="509" y="20" text-anchor="middle" fill="#FDA4AF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">Zero Credit Card</text>
+    </g>
+  </g>
+</svg>

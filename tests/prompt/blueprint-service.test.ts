@@ -35,6 +35,33 @@ describe('prompts-catalog', () => {
       stripBannedAiCliches('Di era digital saat ini, kopi makin mahal. Simak sampai habis!'),
     ).toBe('Kopi makin mahal.');
   });
+
+  it('enforces humanizer-indonesia anti-slop rules: strips em-dashes while preserving Indonesian reduplications, bans kalke/intensifiers, and blocks fabricated first-hand claims', () => {
+    // Em-dashes replaced cleanly, hyphenated reduplications ("jalan-jalan", "produk-produk") preserved
+    expect(
+      stripBannedAiCliches(
+        'Tidak dapat dipungkiri, jalan-jalan sore makin asyik — apalagi bawa produk-produk hemat 15-30 menit.',
+      ),
+    ).toBe('Jalan-jalan sore makin asyik, apalagi bawa produk-produk hemat 15-30 menit.');
+
+    // Additional Indonesian AI opening/closing tells stripped deterministically
+    expect(
+      stripBannedAiCliches(
+        'Seiring dengan perkembangan teknologi yang semakin pesat, resep ini cepat jadi. Sebagai penutup, coba sekarang.',
+      ),
+    ).toBe('Resep ini cepat jadi. Coba sekarang.');
+
+    // Prompt system rules reflect humanizer-indonesia & anti-fabrication guardrails
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toMatch(/nominalisasi|verba ringan/i);
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toMatch(/yang mana|kalke/i);
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toMatch(/em-dash|em dash/i);
+    expect(INDONESIAN_HUMANIZER_SYSTEM_PROMPT).toMatch(/pengalaman pribadi|fakta/i);
+
+    // None of the hook formulas themselves should contain AI em-dash slop
+    for (const hook of HOOK_FORMULAS) {
+      expect(hook.pattern).not.toMatch(/[—–]/);
+    }
+  });
 });
 
 describe('blueprint-service', () => {

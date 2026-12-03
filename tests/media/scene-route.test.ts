@@ -309,6 +309,12 @@ function createFakeAdmin() {
             state.removed.push({ bucket, paths });
             return { data: [], error: null };
           },
+          async createSignedUrl(path: string) {
+            return {
+              data: { signedUrl: `https://signed.example.test/${bucket}/${path}` },
+              error: null,
+            };
+          },
         };
       },
     },
@@ -573,6 +579,11 @@ describe('/api/jobs/[id]/scenes/[sceneId]', () => {
     expect(lockedRes.status).toBe(409);
 
     setAdminAssistCookies();
+    const existingPreviewPath = `${CREATOR_1}/${JOB_FACELESS}/scene-${SCENE_AI}.jpg`;
+    state.scenes.set(SCENE_AI, {
+      ...state.scenes.get(SCENE_AI)!,
+      generated_media_path: existingPreviewPath,
+    });
     const okRes = await PATCH(
       new Request(`https://app.example.test/api/jobs/${JOB_FACELESS}/scenes/${SCENE_AI}`, {
         method: 'PATCH',
@@ -592,6 +603,9 @@ describe('/api/jobs/[id]/scenes/[sceneId]', () => {
     expect(body.scene.visual_prompt).toBe('latte art close up morning light');
     expect(body.scene.motion_preset).toBe('pan_left');
     expect(body.scene.approved).toBe(true);
+    expect(body.scene.generated_media_url).toBe(
+      `https://signed.example.test/inputs-ephemeral/${existingPreviewPath}`,
+    );
     expect(state.auditLogs).toHaveLength(1);
     expect(state.auditLogs[0].action).toBe('job_scene.update');
     expect(state.auditLogs[0].target_creator_id).toBe(CREATOR_1);

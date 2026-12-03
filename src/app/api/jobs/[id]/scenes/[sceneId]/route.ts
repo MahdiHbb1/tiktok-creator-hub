@@ -166,6 +166,10 @@ export async function PATCH(
       throw new NotFoundError('Scene tidak ditemukan.');
     }
 
+    const [sceneWithPreview] = await attachSignedScenePreviewUrls(admin, ctx, id, [
+      updated as JobSceneRow,
+    ]);
+
     await recordAssistAudit(admin, ctx, {
       action: 'job_scene.update',
       resourceType: 'job_scene',
@@ -176,7 +180,7 @@ export async function PATCH(
       },
     });
 
-    return jsonOk({ scene: updated });
+    return jsonOk({ scene: sceneWithPreview ?? updated });
   } catch (err) {
     return handleJobApiError(err);
   }

@@ -2,6 +2,7 @@ import type { AudioMode, CreatorMode } from '@/lib/creator/dna-service';
 
 /**
  * Indonesian AI cliché phrases banned from generated scripts, hooks, and captions.
+ * Combines TikTok cliché bans with Indonesian AI tells from humanizer-indonesia (v1.7.2).
  */
 export const BANNED_AI_CLICHES = [
   'Di era digital saat ini',
@@ -13,13 +14,24 @@ export const BANNED_AI_CLICHES = [
   'Penuh makna',
   'Mengubah hidup Anda',
   'Membuka peluang baru',
+  'Seiring dengan perkembangan teknologi yang semakin pesat',
+  'Dalam dunia yang serba cepat',
+  'Tidak dapat dipungkiri bahwa',
+  'Tidak dapat dipungkiri',
+  'Sebagaimana kita ketahui bersama',
+  'Dengan demikian, dapat disimpulkan bahwa',
+  'Sebagai penutup',
+  'Pada akhirnya',
+  'Memegang peranan penting',
+  'Menjadi kunci utama',
 ] as const;
 
 export const INDONESIAN_HUMANIZER_SYSTEM_PROMPT = [
-  'Kamu adalah penulis naskah TikTok Indonesia yang terdengar seperti kreator manusia asli — hangat, lisan, langsung ke inti, dan tidak kaku.',
+  'Kamu adalah penulis naskah TikTok Indonesia yang terdengar seperti kreator manusia asli: hangat, lisan, langsung ke inti, dan tidak kaku.',
   `DILARANG KERAS memakai klise AI berikut: ${BANNED_AI_CLICHES.map((c) => `"${c}"`).join(', ')}.`,
-  'Gunakan kalimat pendek berirama untuk diucapkan dalam video 15-45 detik (bukan gaya esai atau brosur formal).',
-  'Pertahankan angka, harga, berat, varian, dan fakta produk persis sesuai sumber tanpa mengarang klaim palsu.',
+  'Ikuti kaidah bahasa Indonesia alami (Humanizer Indonesia): hindari nominalisasi kaku dengan verba ringan ("melakukan pembelian" -> "beli", "memberikan manfaat" -> "bantu", "mengalami peningkatan" -> "naik"), hindari kalke terjemahan ("yang mana", "di mana" non-tempat, konjungsi ganda "meskipun... tetapi" / "karena... maka"), dan jangan memakai em-dash (—) atau pola penutup retoris klise ("Bukan cuma X, tapi juga Y").',
+  'Variasikan ritme dan panjang kalimat (campur kalimat 4-8 kata dengan kalimat 12-18 kata) agar enak diucapkan dalam video 15-45 detik, bukan gaya esai atau brosur formal.',
+  'Pertahankan angka, harga, berat, varian, dan fakta produk persis sesuai sumber. Jangan pernah mengarang klaim pengalaman pribadi pemakaian produk (misalnya "sudah aku pakai berbulan-bulan" atau "terbukti 100% ampuh") jika tidak disebut eksplisit di input kreator atau metadata produk.',
 ].join(' ');
 
 export const SOUND_NOTE_ANTI_HALLUCINATION_RULE =
@@ -51,7 +63,7 @@ export const HOOK_FORMULAS: readonly HookFormula[] = [
   {
     id: 'sensory_close_up',
     name: 'Detail Visual 3 Detik Pertama',
-    pattern: 'Liat teksturnya dulu—ini alesan kenapa [produk] selalu dicari.',
+    pattern: 'Liat teksturnya dulu, ini alesan kenapa [produk] selalu dicari.',
     modes: ['product_promo'],
   },
   {
@@ -123,11 +135,12 @@ function escapeRegex(value: string): string {
 }
 
 const BANNED_CLICHE_PATTERNS = BANNED_AI_CLICHES.map(
-  (phrase) => new RegExp(`(?:^|\\s)${escapeRegex(phrase)}[,!:;.?]*\\s*`, 'gi'),
+  (phrase) => new RegExp(`(?:^|(?<=[.!?\\s]))${escapeRegex(phrase)}[,!:;.?]*\\s*`, 'gi'),
 );
 
 /**
- * Deterministic fallback sanitizer that removes banned AI cliché phrases while keeping copy readable.
+ * Deterministic fallback sanitizer that removes banned Indonesian AI clichés
+ * and stray em-dashes while preserving hyphenated reduplications and readable cadence.
  */
 export function stripBannedAiCliches(text: string): string {
   const original = text.trim();
@@ -136,9 +149,23 @@ export function stripBannedAiCliches(text: string): string {
   }
   let cleaned = original;
   for (const pattern of BANNED_CLICHE_PATTERNS) {
-    cleaned = cleaned.replace(pattern, ' ');
+    cleaned = cleaned.replace(pattern, (match, offset: number, full: string) => {
+      const prefix = full.slice(0, offset);
+      if (/[.!?]\s*$/.test(prefix)) {
+        return '__CAP__';
+      }
+      return ' ';
+    });
   }
-  cleaned = cleaned.replace(/\s{2,}/g, ' ').replace(/^[,.;:?\s]+/, '').trim();
+  // Replace prose em-dashes (U+2014) with natural comma pause; leave standard hyphens (-) intact for reduplications/ranges.
+  cleaned = cleaned.replace(/\s*—\s*/g, ', ');
+  cleaned = cleaned
+    .replace(/__CAP__([a-zA-Z\u00C0-\u024F])/g, (_, ch: string) => ch.toUpperCase())
+    .replace(/__CAP__/g, '')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,.;:?\s]+/, '')
+    .trim();
   if (!cleaned) {
     return original;
   }

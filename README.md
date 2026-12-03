@@ -47,24 +47,24 @@ Most AI video tools either require paid credit cards, hallucinate distorted prod
 ```mermaid
 flowchart LR
   subgraph Client["Hybrid Creator Interface"]
-    PWA["Mobile-First Next.js PWA\n(480px · Bahasa Indonesia)"]
-    TG["Telegram Bot\n(/link · Active Draft Collector)"]
+    PWA["Mobile-First Next.js PWA<br/>480px · Bahasa Indonesia"]
+    TG["Telegram Bot<br/>/link · Active Draft Collector"]
   end
 
-  subgraph App["Next.js 15 App Router (Vercel Hobby)"]
-    API["Scoped API Routes\nAuth · RLS · Anti-SSRF · Rate Limit"]
-    LLM["Gemini 2.5 Flash Adapter\nBlueprint · Humanizer ID · Daily Brief"]
-    PUB["Publisher Adapter\nBuffer Free BYOK (AES-256-GCM) / Notify Me"]
+  subgraph App["Next.js 15 App Router - Vercel Hobby"]
+    API["Scoped API Routes<br/>Auth · RLS · Anti-SSRF · Rate Limit"]
+    LLM["Gemini 2.5 Flash Adapter<br/>Blueprint · Humanizer ID · Daily Brief"]
+    PUB["Publisher Adapter<br/>Buffer Free BYOK AES-256-GCM · Notify Me"]
   end
 
   subgraph Data["Supabase Free"]
-    DB[("Postgres 17 Tables\nStrict RLS + Audit Logs")]
-    ST["Storage Buckets\nassets-permanent (Private)\ninputs-ephemeral (Private 48h)\nrenders-public (7d TTL)"]
+    DB[("Postgres 17 Tables<br/>Strict RLS · Audit Logs")]
+    ST["Storage Buckets<br/>assets-permanent · inputs-ephemeral · renders-public"]
   end
 
-  subgraph Worker["GitHub Actions (ubuntu-latest · Least Privilege)"]
-    W["Stateless Render Worker\nHMAC Manifest -> Playwright + edge-tts\n+ faster-whisper + FFmpeg 9:16"]
-    CRON["Scheduled Crons\nDaily Brief + Reminders + Retention Cleanup"]
+  subgraph Worker["GitHub Actions - Least Privilege"]
+    W["Stateless Render Worker<br/>Playwright · edge-tts · faster-whisper · FFmpeg 9:16"]
+    CRON["Scheduled Crons<br/>Daily Brief · Reminders · Cleanup"]
   end
 
   PWA --> API
@@ -73,9 +73,9 @@ flowchart LR
   API --> ST
   API --> LLM
   API --> PUB
-  API -- "workflow_dispatch\n(signed URLs only)" --> W
-  W -- "HMAC callback" --> API
-  CRON -- "Bearer CRON_SECRET" --> API
+  API -->|workflow_dispatch signed URLs| W
+  W -->|HMAC callback| API
+  CRON -->|Bearer CRON_SECRET| API
 ```
 
 ---

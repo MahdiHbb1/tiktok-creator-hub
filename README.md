@@ -189,7 +189,7 @@ npm run build         # Production Next.js build
 ## Roadmap
 
 - **V1 (Shipped on `main`):** Multi-tenant RLS auth & invite gate, 3 creator modes (`product_promo`, `vlog_affiliate`, `faceless_ai`), Product-Lock, Humanizer Indonesia engine, least-privilege GitHub Actions FFmpeg/Playwright/`edge-tts`/`faster-whisper` worker, encrypted Buffer Free BYOK, Telegram Bot `/link` + Active Draft Collector, and anti-slop mobile-native PWA.
-- **V1.5 (Implemented on `feat/v1.5-remocn-affiliate`):**
+- **V1.5 (Shipped on `main`):**
   - **MIT Kinetic Motion Graphics & FFmpeg `xfade` Transitions:** 4 deterministic pure-CSS `--p` motion card templates (`kinetic_hook`, `promo_price_drop`, `step_list_reveal`, `editorial_quote`) with zero `<script>` tags, multi-frame headless Playwright capture inside GitHub Actions, and `cut` / `fade` / `slideleft` / `wipeleft` scene transitions with synced `acrossfade` audio (still `$0/mo` & 100% MIT licensed).
   - **Affiliate Opportunity Scoring, Marketing Angles & Claim Basis Separation:** Deterministic `0-100` readiness scorer + `/api/creator/opportunity-score` with Indonesian TikTok Shop overclaim warnings, 6 marketing angle presets, and explicit separation of `research_and_specs` vs `first_hand_experience` claims inside the mobile PWA and prompt engine.
 - **V2 (Planned):**

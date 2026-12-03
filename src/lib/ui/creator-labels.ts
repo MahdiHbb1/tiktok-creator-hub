@@ -102,6 +102,18 @@ export type MotionPresetValue =
   | 'pan_right'
   | 'static_card';
 
+export type SceneTransitionPresetValue =
+  | 'cut'
+  | 'fade'
+  | 'slideleft'
+  | 'wipeleft';
+
+export type MotionCardTemplateValue =
+  | 'kinetic_hook'
+  | 'promo_price_drop'
+  | 'step_list_reveal'
+  | 'editorial_quote';
+
 export interface JobSceneDto {
   id: string;
   job_id: string;
@@ -446,6 +458,26 @@ export const MOTION_PRESET_OPTIONS: ReadonlyArray<{
   { value: 'pan_left', label: 'Geser Kiri' },
   { value: 'pan_right', label: 'Geser Kanan' },
   { value: 'static_card', label: 'Kartu Diam' },
+];
+
+export const SCENE_TRANSITION_OPTIONS: ReadonlyArray<{
+  value: SceneTransitionPresetValue;
+  label: string;
+}> = [
+  { value: 'cut', label: 'Potong Langsung (Cepat)' },
+  { value: 'fade', label: 'Halus (Crossfade)' },
+  { value: 'slideleft', label: 'Geser Kiri (Dinamis)' },
+  { value: 'wipeleft', label: 'Sapu Layar (Wipe)' },
+];
+
+export const MOTION_TEMPLATE_OPTIONS: ReadonlyArray<{
+  value: MotionCardTemplateValue;
+  label: string;
+}> = [
+  { value: 'kinetic_hook', label: 'Hook Kinetis (Kata Bertahap)' },
+  { value: 'promo_price_drop', label: 'Kartu Harga Promo (Kontras)' },
+  { value: 'step_list_reveal', label: 'Daftar Poin Bertahap' },
+  { value: 'editorial_quote', label: 'Kutipan Editorial' },
 ];
 
 export function formatCleanCaptionForCopy(

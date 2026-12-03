@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -16,9 +17,17 @@ import {
   ChevronRightIcon,
   DocumentTextIcon,
   MicIcon,
+  ShieldNoticeIcon,
   StopSquareIcon,
 } from '@/components/Icons';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
+import {
+  CLAIM_BASIS_OPTIONS,
+  evaluateProductOpportunity,
+  MARKETING_ANGLE_OPTIONS,
+  type ClaimBasis,
+  type MarketingAngle,
+} from '@/lib/prompt/affiliate-strategy';
 import {
   apiFetch,
   ApiUnauthorizedError,
@@ -64,6 +73,8 @@ export default function NewJobPage() {
   const [referenceManualNotes, setReferenceManualNotes] = useState('');
   const [highlightManualNotes, setHighlightManualNotes] = useState(false);
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [marketingAngle, setMarketingAngle] = useState<MarketingAngle>('auto');
+  const [claimBasis, setClaimBasis] = useState<ClaimBasis>('research_and_specs');
 
   // Voice recording / audio upload
   const [audioFile, setAudioFile] = useState<File | null>(null);
@@ -132,6 +143,8 @@ export default function NewJobPage() {
     const onAssistChanged = () => {
       setAssets([]);
       setSelectedAssetIds([]);
+      setMarketingAngle('auto');
+      setClaimBasis('research_and_specs');
       setHighlightManualNotes(false);
       setCreatedDraftJobId(null);
       void loadCreatorContext();
@@ -323,6 +336,8 @@ export default function NewJobPage() {
         if (selectedAssetIds.length > 0) {
           form.append('selectedAssetIds', JSON.stringify(selectedAssetIds));
         }
+        form.append('marketingAngle', marketingAngle);
+        form.append('claimBasis', claimBasis);
         form.append('voiceNote', audioFile);
 
         created = await apiFetch<{ job: JobDetailDto }>('/api/jobs', {
@@ -341,6 +356,8 @@ export default function NewJobPage() {
             inputReferenceUrl: trimmedRef || null,
             referenceManualNotes: trimmedManual || undefined,
             selectedAssetIds,
+            marketingAngle,
+            claimBasis,
           }),
         });
       }
@@ -380,6 +397,70 @@ export default function NewJobPage() {
       setSubmitting(false);
     }
   };
+
+  const selectedAssetInputs = useMemo(() => {
+    const selectedSet = new Set(selectedAssetIds);
+    return assets
+      .filter((a) => selectedSet.has(a.id))
+      .map((a) => ({
+        label: a.label,
+        assetType: a.asset_type,
+        metadata: a.metadata,
+      }));
+  }, [assets, selectedAssetIds]);
+
+  const opportunity = useMemo(
+    () =>
+      evaluateProductOpportunity({
+        mode,
+        inputText,
+        referenceManualNotes,
+        hasReferenceUrl: Boolean(inputReferenceUrl.trim()),
+        selectedAssets: selectedAssetInputs,
+        hasProductClip: Boolean(productClipFile),
+        hasVoiceNote: Boolean(audioFile),
+        claimBasis,
+      }),
+    [
+      mode,
+      inputText,
+      referenceManualNotes,
+      inputReferenceUrl,
+      selectedAssetInputs,
+      productClipFile,
+      audioFile,
+      claimBasis,
+    ],
+  );
+
+  const recommendedAngleOption = useMemo(
+    () =>
+      MARKETING_ANGLE_OPTIONS.find(
+        (opt) => opt.value === opportunity.recommendedAngle,
+      ),
+    [opportunity.recommendedAngle],
+  );
+
+  const activeAngleOption = useMemo(
+    () => MARKETING_ANGLE_OPTIONS.find((opt) => opt.value === marketingAngle),
+    [marketingAngle],
+  );
+
+  const gradeBadge =
+    opportunity.grade === 'siap_gas'
+      ? {
+          label: 'Siap Gas',
+          className: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+        }
+      : opportunity.grade === 'cukup_kuat'
+        ? {
+            label: 'Cukup Kuat',
+            className: 'border-amber-200 bg-amber-50 text-amber-900',
+          }
+        : {
+            label: 'Perlu Diperkuat',
+            className: 'border-rose-200 bg-rose-50 text-rose-900',
+          };
 
   if (loading) {
     return (
@@ -760,6 +841,210 @@ export default function NewJobPage() {
               })}
             </ul>
           )}
+        </section>
+
+        {mode !== 'faceless_ai' ? (
+          <section className="surface-card space-y-4 rounded-[20px] p-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold text-[#18181B]">
+                Strategi Promosi & Dasar Klaim
+              </h2>
+              <p className="text-xs leading-relaxed text-[#57534E]">
+                Tentukan sudut jualan dan batas kejujuran klaim agar naskah tetap aman di TikTok Shop.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#18181B]">
+                Sudut Promosi (Marketing Angle)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {MARKETING_ANGLE_OPTIONS.map((opt) => {
+                  const active = marketingAngle === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setMarketingAngle(opt.value)}
+                      className={`pressable flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold ${
+                        active
+                          ? 'border-[#18181B] bg-[#18181B] text-white'
+                          : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#18181B] hover:border-[#D6D3D1]'
+                      }`}
+                    >
+                      <span className="truncate">{opt.shortLabel}</span>
+                      {active ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+              {activeAngleOption ? (
+                <p className="text-[11px] leading-relaxed text-[#57534E]">
+                  {activeAngleOption.hint}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-[#18181B]">
+                Dasar Klaim Naskah
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {CLAIM_BASIS_OPTIONS.map((opt) => {
+                  const active = claimBasis === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setClaimBasis(opt.value)}
+                      className={`pressable flex min-h-[44px] flex-col items-start gap-1 rounded-xl border p-3 text-left ${
+                        active
+                          ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                          : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
+                      }`}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2 text-xs font-bold text-[#18181B]">
+                        <span>{opt.label}</span>
+                        {active ? (
+                          <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E11D48] text-white">
+                            <CheckIcon className="h-2.5 w-2.5" />
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="text-[11px] leading-relaxed text-[#57534E]">
+                        {opt.hint}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        ) : null}
+
+        <section
+          aria-label="Skor Kesiapan Konten"
+          className="surface-card space-y-3.5 rounded-[20px] p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-0.5">
+              <h2 className="text-sm font-bold text-[#18181B]">
+                Skor Kesiapan Konten
+              </h2>
+              <p className="text-xs text-[#57534E]">
+                Penilaian cepat sebelum menyusun draf naskah (gratis, langsung di perangkat).
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <span className="font-mono-nums text-lg font-bold tracking-tight text-[#18181B]">
+                {opportunity.totalScore}
+                <span className="text-xs font-medium text-[#78716C]">/100</span>
+              </span>
+              <span
+                className={`inline-flex rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${gradeBadge.className}`}
+              >
+                {gradeBadge.label}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {(
+              [
+                ['Hook 3 Detik', opportunity.breakdown.hookPotential],
+                ['Nilai Produk', opportunity.breakdown.valueClarity],
+                ['Bukti Visual', opportunity.breakdown.visualProof],
+                ['Aman TikTok Shop', opportunity.breakdown.complianceSafety],
+              ] as const
+            ).map(([label, score]) => {
+              const pct = Math.round((score / 25) * 100);
+              return (
+                <div
+                  key={label}
+                  className="space-y-1.5 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-2.5"
+                >
+                  <div className="flex items-center justify-between gap-1 text-[11px]">
+                    <span className="font-medium text-[#57534E]">{label}</span>
+                    <span className="font-mono-nums font-bold text-[#18181B]">
+                      {score}/25
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E7E5E4]">
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-200 ${
+                        score >= 18
+                          ? 'bg-[#18181B]'
+                          : score >= 12
+                            ? 'bg-amber-600'
+                            : 'bg-[#E11D48]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {opportunity.flaggedClaims.length > 0 ? (
+            <div
+              role="status"
+              className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950"
+            >
+              <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                <ShieldNoticeIcon className="h-4 w-4 shrink-0" />
+                <span>Peringatan Overclaim TikTok Shop</span>
+              </div>
+              <ul className="space-y-1.5">
+                {opportunity.flaggedClaims.map((claim) => (
+                  <li key={claim.phrase} className="leading-relaxed">
+                    <span className="font-semibold">
+                      &ldquo;{claim.phrase}&rdquo;:
+                    </span>{' '}
+                    {claim.suggestion}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {mode !== 'faceless_ai' && recommendedAngleOption ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] px-3 py-2.5">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[11px] font-medium text-[#57534E]">
+                  Sudut promosi yang direkomendasikan
+                </p>
+                <p className="text-xs font-bold text-[#18181B]">
+                  {recommendedAngleOption.label}
+                </p>
+              </div>
+              {marketingAngle !== opportunity.recommendedAngle ? (
+                <button
+                  type="button"
+                  onClick={() => setMarketingAngle(opportunity.recommendedAngle)}
+                  className="pressable inline-flex min-h-[44px] items-center rounded-xl bg-[#18181B] px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                >
+                  Pakai Angle Rekomendasi
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900">
+                  <CheckIcon className="h-3 w-3" />
+                  <span>Dipilih</span>
+                </span>
+              )}
+            </div>
+          ) : null}
+
+          {opportunity.flaggedClaims.length === 0 &&
+          opportunity.actionableTips.length > 0 ? (
+            <ul className="space-y-1 text-xs leading-relaxed text-[#57534E]">
+              {opportunity.actionableTips.slice(0, 2).map((tip) => (
+                <li key={tip}>• {tip}</li>
+              ))}
+            </ul>
+          ) : null}
         </section>
 
         <button

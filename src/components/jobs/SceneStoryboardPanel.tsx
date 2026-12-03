@@ -5,12 +5,21 @@ import { FilmIcon, RefreshIcon } from '@/components/Icons';
 import {
   apiFetch,
   MOTION_PRESET_OPTIONS,
+  MOTION_TEMPLATE_OPTIONS,
+  SCENE_TRANSITION_OPTIONS,
   type CreatorAssetDto,
   type CreatorModeValue,
   type JobSceneDto,
   type JobStatusValue,
+  type MotionCardTemplateValue,
   type MotionPresetValue,
+  type SceneTransitionPresetValue,
 } from '@/lib/ui/creator-labels';
+
+export interface StartRenderOptions {
+  transitionPreset: SceneTransitionPresetValue;
+  motionTemplate?: MotionCardTemplateValue;
+}
 
 export interface SceneStoryboardPanelProps {
   jobId: string;
@@ -19,7 +28,7 @@ export interface SceneStoryboardPanelProps {
   scenes: JobSceneDto[];
   assets?: CreatorAssetDto[];
   onSceneUpdated?: (scene: JobSceneDto) => void;
-  onStartRender?: () => void | Promise<void>;
+  onStartRender?: (opts: StartRenderOptions) => void | Promise<void>;
   startingRender?: boolean;
 }
 
@@ -74,6 +83,10 @@ export function SceneStoryboardPanel({
   );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [transitionPreset, setTransitionPreset] =
+    useState<SceneTransitionPresetValue>('cut');
+  const [motionTemplate, setMotionTemplate] =
+    useState<MotionCardTemplateValue>('kinetic_hook');
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -179,6 +192,10 @@ export function SceneStoryboardPanel({
 
   const canStartRender =
     jobStatus === 'awaiting_visual_approval' || jobStatus === 'failed';
+  const hasMultipleScenes = sortedScenes.length >= 2;
+  const hasMotionCardScene = sortedScenes.some(
+    (s) => s.visual_type === 'html_motion_card',
+  );
 
   return (
     <section
@@ -406,7 +423,70 @@ export function SceneStoryboardPanel({
       )}
 
       {onStartRender ? (
-        <div className="space-y-2 pt-1">
+        <div className="space-y-3 pt-1">
+          {hasMultipleScenes || hasMotionCardScene ? (
+            <div className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
+              <p className="text-xs font-bold text-[#18181B]">
+                Gaya Transisi & Kartu Gerak
+              </p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {hasMultipleScenes ? (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="render-transition-preset"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Transisi Antar-Adegan
+                    </label>
+                    <select
+                      id="render-transition-preset"
+                      value={transitionPreset}
+                      onChange={(e) =>
+                        setTransitionPreset(
+                          e.target.value as SceneTransitionPresetValue,
+                        )
+                      }
+                      className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    >
+                      {SCENE_TRANSITION_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+
+                {hasMotionCardScene ? (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="render-motion-template"
+                      className="block text-xs font-semibold text-[#18181B]"
+                    >
+                      Gaya Kartu Gerak
+                    </label>
+                    <select
+                      id="render-motion-template"
+                      value={motionTemplate}
+                      onChange={(e) =>
+                        setMotionTemplate(
+                          e.target.value as MotionCardTemplateValue,
+                        )
+                      }
+                      className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    >
+                      {MOTION_TEMPLATE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           {!canStartRender ? (
             <p className="text-xs text-[#57534E]">
               Visual sedang disiapkan. Tombol render aktif setelah adegan siap diperiksa.
@@ -415,7 +495,12 @@ export function SceneStoryboardPanel({
           <button
             type="button"
             disabled={startingRender || !canStartRender}
-            onClick={() => void onStartRender()}
+            onClick={() =>
+              void onStartRender({
+                transitionPreset,
+                ...(hasMotionCardScene ? { motionTemplate } : {}),
+              })
+            }
             className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
           >
             <FilmIcon className="h-4 w-4" />

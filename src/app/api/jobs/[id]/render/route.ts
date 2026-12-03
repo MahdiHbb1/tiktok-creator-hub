@@ -58,6 +58,8 @@ export async function POST(
       body.renderKind,
       createSupabaseRenderDispatchDeps(ctx, admin, env, {
         subtitles: body.subtitles,
+        transitionPreset: body.transitionPreset,
+        motionTemplate: body.motionTemplate,
       }),
     );
 

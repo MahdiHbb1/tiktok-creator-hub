@@ -22,6 +22,10 @@ import {
   type JobStatus,
 } from '@/lib/jobs/state-machine';
 import type { SubtitleSegment } from '@/lib/media/ass-subtitle';
+import {
+  MOTION_CARD_TEMPLATES,
+  type MotionCardTemplate,
+} from '@/lib/media/motion-card-html';
 import { signHmac, verifyHmac } from '@/lib/security/crypto';
 import {
   assertCreatorStoragePath,
@@ -46,8 +50,17 @@ const VALID_AUDIO_MODES = new Set<AudioMode>([
 
 export type RenderKind = 'full' | 'subtitle_only';
 export type RenderRunner = 'github_actions' | 'local_cli';
+export const SCENE_TRANSITION_VALUES = [
+  'cut',
+  'fade',
+  'slideleft',
+  'wipeleft',
+] as const;
+export type SceneTransitionValue = (typeof SCENE_TRANSITION_VALUES)[number];
 
 export const RenderKindSchema = z.enum(['full', 'subtitle_only']);
+export const SceneTransitionPresetSchema = z.enum(SCENE_TRANSITION_VALUES);
+export const MotionCardTemplateSchema = z.enum(MOTION_CARD_TEMPLATES);
 
 export const SubtitleWordSchema = z
   .object({
@@ -76,10 +89,16 @@ export const RenderDispatchBodySchema = z
     renderKind: RenderKindSchema.optional(),
     render_kind: RenderKindSchema.optional(),
     subtitles: z.array(SubtitleSegmentInputSchema).max(2000).optional(),
+    transitionPreset: SceneTransitionPresetSchema.optional(),
+    transition_preset: SceneTransitionPresetSchema.optional(),
+    motionTemplate: MotionCardTemplateSchema.optional(),
+    motion_template: MotionCardTemplateSchema.optional(),
   })
   .transform((val) => ({
     renderKind: val.renderKind ?? val.render_kind ?? 'full',
     subtitles: val.subtitles,
+    transitionPreset: val.transitionPreset ?? val.transition_preset,
+    motionTemplate: val.motionTemplate ?? val.motion_template,
   }));
 
 export const RenderCallbackBodySchema = z
@@ -150,6 +169,8 @@ export interface BuildManifestInput {
   voiceoverScript?: string | null;
   isAigc?: boolean;
   baseVideoPath?: string | null;
+  transitionPreset?: SceneTransitionValue;
+  motionTemplate?: MotionCardTemplate;
   scenes: ManifestSceneInput[];
   inputs?: ManifestJobInputItem[];
   subtitles: SubtitleSegment[];
@@ -214,6 +235,8 @@ export interface SignedRenderManifest {
   baseUploadPath: string | null;
   baseUploadUrl: string | null;
   baseVideoDownloadUrl: string | null;
+  transitionPreset?: SceneTransitionValue;
+  motionTemplate?: MotionCardTemplate;
   scenes: SignedManifestScene[];
   inputs: SignedManifestInputItem[];
   subtitles: SubtitleSegment[];
@@ -254,6 +277,8 @@ export interface DispatchDeps {
     subtitles: SubtitleSegment[],
   ) => Promise<void>;
   subtitles?: SubtitleSegment[];
+  transitionPreset?: SceneTransitionValue;
+  motionTemplate?: MotionCardTemplate;
   transitionJobToRendering: (
     jobId: string,
     creatorId: string,
@@ -527,6 +552,8 @@ export async function buildSignedRenderManifest(
     baseUploadPath,
     baseUploadUrl,
     baseVideoDownloadUrl,
+    ...(input.transitionPreset ? { transitionPreset: input.transitionPreset } : {}),
+    ...(input.motionTemplate ? { motionTemplate: input.motionTemplate } : {}),
     scenes,
     inputs,
     subtitles,
@@ -747,7 +774,17 @@ export async function dispatchRenderRun(
   }
 
   const baseUrl = deps.appBaseUrl.replace(/\/+$/, '');
-  const manifestUrl = `${baseUrl}/api/internal/render-manifest?job_id=${encodeURIComponent(jobId)}&render_run_id=${encodeURIComponent(runId)}`;
+  const manifestParams = new URLSearchParams({
+    job_id: jobId,
+    render_run_id: runId,
+  });
+  if (deps.transitionPreset && deps.transitionPreset !== 'cut') {
+    manifestParams.set('transition', deps.transitionPreset);
+  }
+  if (deps.motionTemplate) {
+    manifestParams.set('motion_template', deps.motionTemplate);
+  }
+  const manifestUrl = `${baseUrl}/api/internal/render-manifest?${manifestParams.toString()}`;
   const callbackUrl = `${baseUrl}/api/internal/render-callback`;
 
   try {
@@ -793,11 +830,17 @@ export function createSupabaseRenderDispatchDeps(
   ctx: AuthContext,
   admin: ReturnType<typeof createSupabaseAdminClient>,
   env: Pick<AppEnv, 'NEXT_PUBLIC_APP_URL' | 'GITHUB_TOKEN' | 'GITHUB_REPO'>,
-  opts?: { subtitles?: SubtitleSegment[] },
+  opts?: {
+    subtitles?: SubtitleSegment[];
+    transitionPreset?: SceneTransitionValue;
+    motionTemplate?: MotionCardTemplate;
+  },
 ): DispatchDeps {
   return {
     appBaseUrl: env.NEXT_PUBLIC_APP_URL,
     subtitles: opts?.subtitles,
+    transitionPreset: opts?.transitionPreset,
+    motionTemplate: opts?.motionTemplate,
     async fetchOwnedJob(jobId, creatorId) {
       return fetchOwnedJobOrThrow(admin, jobId, creatorId);
     },

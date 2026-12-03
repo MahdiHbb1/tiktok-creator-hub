@@ -1053,4 +1053,164 @@ describe('Job Studio UI guards', () => {
       'https://storage.example.test/inputs-ephemeral/c1/j1/scene-ai-1.jpg?exp=600',
     );
   });
+
+  it('shows live opportunity score, flags TikTok Shop overclaims, applies recommended angle, and submits marketingAngle + claimBasis on NewJobPage', async () => {
+    let capturedJsonBody: Record<string, unknown> | null = null;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/creator/profile') {
+        return new Response(
+          JSON.stringify({
+            profile: {
+              id: 'c1',
+              display_name: 'Kreator',
+              role: 'creator',
+              allow_admin_assist: false,
+              onboarding_completed: true,
+              default_mode: 'product_promo',
+              default_audio_mode: 'silent_or_native',
+              telegram_user_id: null,
+              telegram_linked: false,
+              buffer_connected: false,
+              buffer_channel_id: null,
+              default_publish_mode: 'notify_me',
+              daily_brief_time: '07:00',
+              timezone: 'Asia/Jakarta',
+              dna_markdown: '',
+              voice_id: 'id-ID-GadisNeural',
+              created_at: '2026-12-01T00:00:00Z',
+              updated_at: '2026-12-01T00:00:00Z',
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url === '/api/creator/assets') {
+        return new Response(JSON.stringify({ assets: [] }), { status: 200 });
+      }
+      if (url === '/api/jobs' && init?.method === 'POST') {
+        capturedJsonBody = JSON.parse(String(init.body ?? '{}')) as Record<
+          string,
+          unknown
+        >;
+        return new Response(
+          JSON.stringify({
+            job: {
+              id: '44444444-4444-4444-8444-444444444444',
+              creator_id: 'c1',
+              mode: 'product_promo',
+              audio_mode: 'silent_or_native',
+              source_channel: 'pwa',
+              status: 'awaiting_script_approval',
+            },
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    render(<NewJobPage />);
+    const ideaInput = await screen.findByLabelText(/Ceritakan Ide Video Anda/i);
+
+    // Overclaim text triggers live compliance warning
+    fireEvent.change(ideaInput, {
+      target: { value: 'Serum dijamin putih dalam 1 hari, pasti laku keras!' },
+    });
+    expect(screen.getByText(/Skor Kesiapan Konten/i)).toBeInTheDocument();
+    expect(screen.getByText(/Perlu Diperkuat/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /Peringatan Overclaim TikTok Shop/i,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      /dijamin putih dalam 1 hari/i,
+    );
+
+    // Replace with clean copy + apply recommended angle + select first-hand claim basis
+    fireEvent.change(ideaInput, {
+      target: {
+        value: 'Unboxing tekstur kain katun 24s adem banget buat kerja harian, cek etalase.',
+      },
+    });
+    const applyRecBtn = screen.getByRole('button', {
+      name: /Pakai Angle Rekomendasi/i,
+    });
+    fireEvent.click(applyRecBtn);
+
+    fireEvent.click(screen.getByRole('button', { name: /Pengalaman Pribadi/i }));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Buat Draf Naskah & Storyboard/i }),
+    );
+
+    await waitFor(() => {
+      expect(capturedJsonBody).not.toBeNull();
+    });
+    expect(capturedJsonBody).toMatchObject({
+      mode: 'product_promo',
+      marketingAngle: 'unboxing_texture',
+      claimBasis: 'first_hand_experience',
+    });
+  });
+
+  it('lets creator pick scene xfade transition and kinetic motion card template in SceneStoryboardPanel and forwards them to onStartRender', () => {
+    const onStartRender = vi.fn();
+
+    render(
+      <SceneStoryboardPanel
+        jobId={mockJobId}
+        mode="product_promo"
+        jobStatus="awaiting_visual_approval"
+        scenes={[
+          {
+            id: 'scene-k1',
+            job_id: mockJobId,
+            creator_id: 'c1',
+            scene_index: 0,
+            duration_sec: 3,
+            narration_text: 'Promo hari ini',
+            on_screen_text: 'DISKON 40%',
+            visual_type: 'html_motion_card',
+            visual_prompt: 'Kartu promo',
+            asset_id: null,
+            job_input_id: null,
+            generated_media_path: null,
+            motion_preset: 'static_card',
+            approved: true,
+          },
+          {
+            id: 'scene-k2',
+            job_id: mockJobId,
+            creator_id: 'c1',
+            scene_index: 1,
+            duration_sec: 4,
+            narration_text: 'Foto produk',
+            on_screen_text: 'Cek Keranjang',
+            visual_type: 'locked_product_photo',
+            visual_prompt: 'Foto asli',
+            asset_id: 'asset-1',
+            job_input_id: null,
+            generated_media_path: null,
+            motion_preset: 'zoom_in',
+            approved: true,
+          },
+        ]}
+        onStartRender={onStartRender}
+      />,
+    );
+
+    const transitionSelect = screen.getByLabelText(/Transisi Antar-Adegan/i);
+    fireEvent.change(transitionSelect, { target: { value: 'slideleft' } });
+
+    const templateSelect = screen.getByLabelText(/Gaya Kartu Gerak/i);
+    fireEvent.change(templateSelect, { target: { value: 'promo_price_drop' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Render Video 9:16/i }));
+
+    expect(onStartRender).toHaveBeenCalledWith({
+      transitionPreset: 'slideleft',
+      motionTemplate: 'promo_price_drop',
+    });
+  });
 });

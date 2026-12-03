@@ -21,8 +21,10 @@ import {
 import type { SubtitleSegment } from '@/lib/media/ass-subtitle';
 import {
   buildSignedRenderManifest,
+  MotionCardTemplateSchema,
   RENDER_MANIFEST_TTL_SEC,
   RENDERS_PUBLIC_BUCKET,
+  SceneTransitionPresetSchema,
   verifyRenderRequestSignature,
   type RenderKind,
 } from '@/lib/media/render-dispatch';
@@ -233,6 +235,15 @@ export async function GET(req: Request): Promise<NextResponse> {
       (creatorRes.data as { voice_id?: string } | null)?.voice_id ??
       'id-ID-GadisNeural';
 
+    const rawTransition = url.searchParams.get('transition')?.trim();
+    const rawMotionTemplate = url.searchParams.get('motion_template')?.trim();
+    const parsedTransition = rawTransition
+      ? SceneTransitionPresetSchema.safeParse(rawTransition)
+      : null;
+    const parsedMotionTemplate = rawMotionTemplate
+      ? MotionCardTemplateSchema.safeParse(rawMotionTemplate)
+      : null;
+
     const manifest = await buildSignedRenderManifest(
       {
         jobId: job.id,
@@ -247,6 +258,12 @@ export async function GET(req: Request): Promise<NextResponse> {
         voiceoverScript: job.voiceover_script,
         isAigc: job.is_aigc,
         baseVideoPath,
+        transitionPreset: parsedTransition?.success
+          ? parsedTransition.data
+          : undefined,
+        motionTemplate: parsedMotionTemplate?.success
+          ? parsedMotionTemplate.data
+          : undefined,
         scenes: scenes.map((scene) => ({
           id: scene.id,
           scene_index: scene.scene_index,

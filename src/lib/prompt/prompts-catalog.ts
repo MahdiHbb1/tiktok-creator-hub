@@ -1,4 +1,9 @@
 import type { AudioMode, CreatorMode } from '@/lib/creator/dna-service';
+import {
+  buildAngleAndClaimGuidance,
+  type ClaimBasis,
+  type MarketingAngle,
+} from '@/lib/prompt/affiliate-strategy';
 
 /**
  * Indonesian AI cliché phrases banned from generated scripts, hooks, and captions.
@@ -111,20 +116,31 @@ const AUDIO_MODE_GUIDANCE: Record<AudioMode, string> = {
 };
 
 /**
- * Builds combined prompt guidance for blueprint generation from mode, audio mode, hooks, and safety rules.
+ * Builds combined prompt guidance for blueprint generation from mode, audio mode,
+ * optional marketing angle + claim basis, hooks, and safety rules.
  */
 export function buildBlueprintPromptGuidance(
   mode: CreatorMode,
   audioMode: AudioMode,
+  opts?: {
+    marketingAngle?: MarketingAngle;
+    claimBasis?: ClaimBasis;
+  },
 ): string {
   const matchingHooks = HOOK_FORMULAS.filter((h) => h.modes.includes(mode))
     .map((h) => `- ${h.name}: ${h.pattern}`)
     .join('\n');
 
+  const strategyGuidance =
+    opts?.marketingAngle || opts?.claimBasis
+      ? buildAngleAndClaimGuidance(opts.marketingAngle, opts.claimBasis)
+      : '';
+
   return [
     INDONESIAN_HUMANIZER_SYSTEM_PROMPT,
     MODE_BLUEPRINT_INSTRUCTIONS[mode],
     AUDIO_MODE_GUIDANCE[audioMode],
+    ...(strategyGuidance ? [strategyGuidance] : []),
     SOUND_NOTE_ANTI_HALLUCINATION_RULE,
     `Rumus Hook 3 Detik:\n${matchingHooks}`,
   ].join('\n\n');

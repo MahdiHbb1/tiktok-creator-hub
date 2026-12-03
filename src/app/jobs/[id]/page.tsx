@@ -14,7 +14,10 @@ import {
   type Gate1SubmitPayload,
 } from '@/components/jobs/Gate1ScriptReview';
 import { VlogTeleprompterPanel } from '@/components/jobs/VlogTeleprompterPanel';
-import { SceneStoryboardPanel } from '@/components/jobs/SceneStoryboardPanel';
+import {
+  SceneStoryboardPanel,
+  type StartRenderOptions,
+} from '@/components/jobs/SceneStoryboardPanel';
 import {
   VideoPreviewAndSubtitleEditor,
   type PublishFormPayload,
@@ -298,7 +301,7 @@ export default function JobStudioPage() {
     }
   };
 
-  const handleStartFullRender = async () => {
+  const handleStartFullRender = async (opts?: StartRenderOptions) => {
     if (!job || startingRender) return;
     setStartingRender(true);
     setErrorMsg(null);
@@ -307,7 +310,15 @@ export default function JobStudioPage() {
       await apiFetch(`/api/jobs/${encodeURIComponent(job.id)}/render`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ renderKind: 'full' }),
+        body: JSON.stringify({
+          renderKind: 'full',
+          ...(opts?.transitionPreset
+            ? { transitionPreset: opts.transitionPreset }
+            : {}),
+          ...(opts?.motionTemplate
+            ? { motionTemplate: opts.motionTemplate }
+            : {}),
+        }),
       });
       setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
       setSuccessMsg('Antrean render video 9:16 telah dikirim ke worker.');

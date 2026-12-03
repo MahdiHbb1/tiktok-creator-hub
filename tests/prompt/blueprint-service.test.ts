@@ -623,4 +623,68 @@ describe('blueprint-service', () => {
 
     expect((brief as { briefId?: string }).briefId).toBe('brief-uuid-1');
   });
+
+  it('injects selected marketingAngle and claimBasis guidance into generateBlueprint prompt input', async () => {
+    const genBlueprint = vi.fn().mockResolvedValue({
+      title: 'Promo Hemat',
+      hook_text: 'Modal 45 ribu udah dapat paket lengkap',
+      voiceover_script: '',
+      talking_points: [],
+      caption_text: 'Cek keranjang kuning sekarang.',
+      hashtags: ['#hemat'],
+      sound_note: 'Beat santai',
+      product_link_note: 'Etalase 1',
+      scenes: [
+        {
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: '',
+          on_screen_text: 'Rp45.000',
+          visual_type: 'locked_product_photo',
+          visual_prompt: 'Produk',
+          motion_preset: 'zoom_in',
+        },
+      ],
+    });
+
+    const guidanceWithAngle = buildBlueprintPromptGuidance(
+      'product_promo',
+      'silent_or_native',
+      {
+        marketingAngle: 'price_value',
+        claimBasis: 'research_and_specs',
+      },
+    );
+    expect(guidanceWithAngle).toMatch(/Harga & Nilai|nilai hemat/i);
+    expect(guidanceWithAngle).toMatch(/Riset & Spesifikasi/i);
+
+    await createJobAndDraftBlueprint(
+      { actorId: 'c1', effectiveCreatorId: 'c1', role: 'creator', isAdminAssist: false },
+      {
+        mode: 'product_promo',
+        inputText: 'Promo kopi tubruk 45 ribu',
+        marketingAngle: 'unboxing_texture',
+        claimBasis: 'first_hand_experience',
+      },
+      {
+        fetchCreator: async () => ({
+          id: 'c1',
+          dna_markdown: 'Santai',
+          default_mode: 'product_promo',
+          default_audio_mode: 'silent_or_native',
+        }),
+        listAssets: async () => [],
+        listTrends: async () => [],
+        saveJob: async (j) => j,
+        llm: {
+          generateBlueprint: genBlueprint,
+          humanizeIndonesianCopy: async (t: string) => t,
+        } as never,
+      },
+    );
+
+    const passedPrompt = String(genBlueprint.mock.calls[0][0].inputText ?? '');
+    expect(passedPrompt).toMatch(/Detail Fisik|Tekstur/i);
+    expect(passedPrompt).toMatch(/Pengalaman Pribadi/i);
+  });
 });

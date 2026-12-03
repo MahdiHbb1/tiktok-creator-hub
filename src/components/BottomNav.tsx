@@ -21,16 +21,16 @@ const NAV_ITEMS: NavItem[] = [
     icon: (active) => (
       <svg
         viewBox="0 0 24 24"
-        fill="none"
+        fill={active ? 'currentColor' : 'none'}
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.8}
+        strokeWidth={active ? 1.8 : 1.75}
         className="h-5 w-5"
         aria-hidden="true"
       >
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
-          d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6h-5v6H4a1 1 0 0 1-1-1v-9.5Z"
+          d="M3.5 10.6L12 3.5l8.5 7.1V19.5a1.5 1.5 0 0 1-1.5 1.5h-4.5v-5.5a1 1 0 0 0-1-1h-3a1 1 0 0 0-1 1V21H5a1.5 1.5 0 0 1-1.5-1.5v-8.9Z"
         />
       </svg>
     ),
@@ -44,12 +44,20 @@ const NAV_ITEMS: NavItem[] = [
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.8}
+        strokeWidth={active ? 2.1 : 1.75}
         className="h-5 w-5"
         aria-hidden="true"
       >
-        <rect x="3" y="3" width="18" height="18" rx="5" />
-        <path strokeLinecap="round" d="M12 8v8M8 12h8" />
+        <rect
+          x="3.5"
+          y="3.5"
+          width="17"
+          height="17"
+          rx="5"
+          fill={active ? 'currentColor' : 'none'}
+          fillOpacity={active ? 0.14 : 0}
+        />
+        <path strokeLinecap="round" d="M12 8.25v7.5M8.25 12h7.5" />
       </svg>
     ),
   },
@@ -62,16 +70,24 @@ const NAV_ITEMS: NavItem[] = [
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.8}
+        strokeWidth={active ? 2 : 1.75}
         className="h-5 w-5"
         aria-hidden="true"
       >
-        <rect x="3" y="4" width="18" height="16" rx="3" />
-        <circle cx="8.5" cy="9.5" r="1.5" />
+        <rect
+          x="3.5"
+          y="4.5"
+          width="17"
+          height="15"
+          rx="3"
+          fill={active ? 'currentColor' : 'none'}
+          fillOpacity={active ? 0.14 : 0}
+        />
+        <circle cx="8.75" cy="9.75" r="1.4" fill={active ? 'currentColor' : 'none'} />
         <path
           strokeLinecap="round"
           strokeLinejoin="round"
-          d="m21 15-4.5-4.5L7 20"
+          d="m20.5 15.25-4.25-4.25-8.5 8.5"
         />
       </svg>
     ),
@@ -85,14 +101,15 @@ const NAV_ITEMS: NavItem[] = [
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth={active ? 2.2 : 1.8}
+        strokeWidth={active ? 2 : 1.75}
         className="h-5 w-5"
         aria-hidden="true"
       >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+        <circle
+          cx="12"
+          cy="12"
+          r="3"
+          fill={active ? 'currentColor' : 'none'}
         />
         <path
           strokeLinecap="round"
@@ -120,9 +137,9 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigasi utama"
-      className="fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-[#E7E5E4] bg-white/95 backdrop-blur-sm pb-[env(safe-area-inset-bottom)]"
+      className="fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-black/[0.08] bg-[#FAF9F6]/92 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md"
     >
-      <ul className="grid grid-cols-4">
+      <ul className="grid grid-cols-4 px-2 py-1">
         {NAV_ITEMS.map((item) => {
           const active = item.isActive(pathname ?? '/');
           return (
@@ -130,13 +147,18 @@ export function BottomNav() {
               <Link
                 href={item.href}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[56px] flex-col items-center justify-center gap-1 px-2 py-1.5 text-[11px] transition ${
+                className={`pressable relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[11px] ${
                   active
-                    ? 'font-semibold text-[#E11D48]'
-                    : 'font-medium text-[#57534E] hover:text-[#18181B]'
+                    ? 'bg-[#18181B]/[0.06] font-semibold text-[#18181B]'
+                    : 'font-medium text-[#78716C] hover:text-[#18181B]'
                 }`}
               >
-                {item.icon(active)}
+                <span
+                  className={active ? 'text-[#E11D48]' : 'text-current'}
+                  aria-hidden="true"
+                >
+                  {item.icon(active)}
+                </span>
                 <span>{item.label}</span>
               </Link>
             </li>

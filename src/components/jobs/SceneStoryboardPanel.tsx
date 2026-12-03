@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { FilmIcon, RefreshIcon } from '@/components/Icons';
 import {
   apiFetch,
   MOTION_PRESET_OPTIONS,
@@ -182,10 +183,10 @@ export function SceneStoryboardPanel({
   return (
     <section
       aria-label="Storyboard Adegan Gate 2"
-      className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs"
+      className="surface-card space-y-4 rounded-[20px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
           Tahap 2 · Storyboard & Visual
         </span>
         <h2 className="text-lg font-bold text-[#18181B]">
@@ -244,16 +245,16 @@ export function SceneStoryboardPanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#18181B] px-2 text-xs font-bold text-white">
+                    <span className="tabular-nums inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-[#18181B] px-2 text-xs font-bold text-white">
                       {scene.scene_index + 1}
                     </span>
                     <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                      className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
                     >
                       {badge.label}
                     </span>
                   </div>
-                  <span className="text-xs font-medium text-[#78716C]">
+                  <span className="font-mono-nums text-xs font-medium text-[#78716C]">
                     {scene.duration_sec} dtk
                   </span>
                 </div>
@@ -264,7 +265,7 @@ export function SceneStoryboardPanel({
                     <img
                       src={linkedAsset.signedUrl}
                       alt={linkedAsset.label}
-                      className="h-14 w-14 shrink-0 rounded-lg object-cover"
+                      className="media-frame h-14 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-semibold text-[#18181B]">
@@ -283,7 +284,7 @@ export function SceneStoryboardPanel({
                     <img
                       src={scene.generated_media_url}
                       alt={`Pratinjau Gambar AI Adegan ${scene.scene_index + 1}`}
-                      className="h-20 w-14 shrink-0 rounded-lg object-cover"
+                      className="media-frame h-20 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-[#18181B]">
@@ -379,7 +380,7 @@ export function SceneStoryboardPanel({
                     type="button"
                     disabled={isSaving || isRegenerating}
                     onClick={() => void handleSaveScene(scene)}
-                    className="min-h-[44px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] transition hover:bg-stone-50 disabled:opacity-60"
+                    className="pressable min-h-[44px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-stone-50 disabled:opacity-60"
                   >
                     {isSaving ? 'Menyimpan...' : 'Simpan Adegan'}
                   </button>
@@ -389,11 +390,12 @@ export function SceneStoryboardPanel({
                       type="button"
                       disabled={isSaving || isRegenerating}
                       onClick={() => void handleRegenerateScene(scene)}
-                      className="min-h-[44px] flex-1 rounded-xl border border-[#18181B] bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60"
+                      className="pressable inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                     >
-                      {isRegenerating
-                        ? 'Membuat Ulang...'
-                        : '🔄 Buat Ulang Gambar'}
+                      <RefreshIcon className="h-3.5 w-3.5" />
+                      <span>
+                        {isRegenerating ? 'Membuat Ulang...' : 'Buat Ulang Gambar'}
+                      </span>
                     </button>
                   ) : null}
                 </div>
@@ -414,11 +416,14 @@ export function SceneStoryboardPanel({
             type="button"
             disabled={startingRender || !canStartRender}
             onClick={() => void onStartRender()}
-            className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+            className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
           >
-            {startingRender
-              ? 'Memulai Render Video 9:16...'
-              : '🎬 Render Video 9:16'}
+            <FilmIcon className="h-4 w-4" />
+            <span>
+              {startingRender
+                ? 'Memulai Render Video 9:16...'
+                : 'Render Video 9:16'}
+            </span>
           </button>
         </div>
       ) : null}

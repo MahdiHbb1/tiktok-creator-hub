@@ -10,6 +10,14 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  DocumentTextIcon,
+  MicIcon,
+  StopSquareIcon,
+} from '@/components/Icons';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
 import {
   apiFetch,
@@ -122,6 +130,7 @@ export default function NewJobPage() {
 
   useEffect(() => {
     const onAssistChanged = () => {
+      setAssets([]);
       setSelectedAssetIds([]);
       setHighlightManualNotes(false);
       setCreatedDraftJobId(null);
@@ -382,12 +391,9 @@ export default function NewJobPage() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-[#E11D48] uppercase">
-            Studio Pembuatan
-          </p>
           <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
             Buat Video Baru
           </h1>
@@ -397,9 +403,10 @@ export default function NewJobPage() {
         </div>
         <Link
           href="/"
-          className="inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#18181B]"
+          className="pressable surface-card inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl px-3 text-xs font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
         >
-          ← Beranda
+          <ArrowLeftIcon className="h-3.5 w-3.5" />
+          <span>Beranda</span>
         </Link>
       </header>
 
@@ -414,16 +421,17 @@ export default function NewJobPage() {
           {createdDraftJobId ? (
             <Link
               href={`/jobs/${createdDraftJobId}`}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+              className="pressable inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
             >
-              Buka Draft Konten →
+              <span>Buka Draft Konten</span>
+              <ChevronRightIcon className="h-3.5 w-3.5" />
             </Link>
           ) : null}
         </div>
       ) : null}
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        <fieldset className="space-y-2.5 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+        <fieldset className="surface-card space-y-2.5 rounded-[20px] p-4">
           <legend className="px-1 text-sm font-bold text-[#18181B]">
             1. Pilih Jenis Video
           </legend>
@@ -434,10 +442,10 @@ export default function NewJobPage() {
                 <label
                   key={opt.value}
                   htmlFor={`new-mode-${opt.value}`}
-                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                  className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 ${
                     checked
-                      ? 'border-[#E11D48] bg-rose-50/60'
-                      : 'border-[#E7E5E4] bg-[#FAF9F6] hover:border-[#D6D3D1]'
+                      ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                   }`}
                 >
                   <input
@@ -475,7 +483,7 @@ export default function NewJobPage() {
         </fieldset>
 
         {mode === 'product_promo' ? (
-          <fieldset className="space-y-2.5 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+          <fieldset className="surface-card space-y-2.5 rounded-[20px] p-4">
             <legend className="px-1 text-sm font-bold text-[#18181B]">
               2. Pilihan Suara Narasi
             </legend>
@@ -486,10 +494,10 @@ export default function NewJobPage() {
                   <label
                     key={opt.value}
                     htmlFor={`new-audio-${opt.value}`}
-                    className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                    className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 ${
                       checked
-                        ? 'border-[#E11D48] bg-rose-50/60'
-                        : 'border-[#E7E5E4] bg-[#FAF9F6]'
+                        ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                        : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                     }`}
                   >
                     <input
@@ -516,7 +524,7 @@ export default function NewJobPage() {
           </fieldset>
         ) : null}
 
-        <section className="space-y-3.5 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+        <section className="surface-card space-y-3.5 rounded-[20px] p-4">
           <h2 className="text-sm font-bold text-[#18181B]">
             3. Ide Konten & Referensi TikTok
           </h2>
@@ -549,6 +557,9 @@ export default function NewJobPage() {
             <input
               id="new-ref-url"
               type="url"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
               maxLength={1000}
               value={inputReferenceUrl}
               onChange={(e) => setInputReferenceUrl(e.target.value)}
@@ -558,9 +569,9 @@ export default function NewJobPage() {
           </div>
 
           <div
-            className={`space-y-1.5 rounded-xl p-2.5 transition ${
+            className={`space-y-1.5 rounded-xl transition-colors duration-150 ${
               highlightManualNotes
-                ? 'border border-amber-400 bg-amber-50'
+                ? 'border border-amber-400 bg-amber-50 p-2.5'
                 : 'bg-transparent p-0'
             }`}
           >
@@ -582,7 +593,7 @@ export default function NewJobPage() {
           </div>
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+        <section className="surface-card space-y-3 rounded-[20px] p-4">
           <h2 className="text-sm font-bold text-[#18181B]">
             4. Rekam Suara atau Unggah Audio (opsional, maks. 50 MB)
           </h2>
@@ -595,13 +606,18 @@ export default function NewJobPage() {
               <button
                 type="button"
                 onClick={() => void handleToggleRecording()}
-                className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                className={`pressable inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
                   recording
                     ? 'border-[#E11D48] bg-[#E11D48] text-white'
                     : 'border-[#D6D3D1] bg-[#FAF9F6] text-[#18181B]'
                 }`}
               >
-                {recording ? '⏹️ Hentikan Rekaman' : '🎙️ Rekam Suara Sekarang'}
+                {recording ? (
+                  <StopSquareIcon className="h-3.5 w-3.5" />
+                ) : (
+                  <MicIcon className="h-3.5 w-3.5" />
+                )}
+                <span>{recording ? 'Hentikan Rekaman' : 'Rekam Suara Sekarang'}</span>
               </button>
             ) : null}
 
@@ -612,7 +628,7 @@ export default function NewJobPage() {
                   setAudioFile(null);
                   setAudioInputKey((k) => k + 1);
                 }}
-                className="min-h-[44px] rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold text-[#57534E]"
+                className="pressable min-h-[44px] rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold text-[#57534E]"
               >
                 Hapus Audio ({audioFile.name})
               </button>
@@ -638,7 +654,7 @@ export default function NewJobPage() {
         </section>
 
         {mode === 'product_promo' ? (
-          <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+          <section className="surface-card space-y-3 rounded-[20px] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="new-product-clip-upload"
@@ -653,7 +669,7 @@ export default function NewJobPage() {
                     setProductClipFile(null);
                     setProductClipInputKey((k) => k + 1);
                   }}
-                  className="min-h-[44px] rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold text-[#57534E]"
+                  className="pressable min-h-[44px] rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold text-[#57534E]"
                 >
                   Hapus Klip ({productClipFile.name})
                 </button>
@@ -673,14 +689,14 @@ export default function NewJobPage() {
           </section>
         ) : null}
 
-        <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xs">
+        <section className="surface-card space-y-3 rounded-[20px] p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#18181B]">
+            <h2 className="tabular-nums text-sm font-bold text-[#18181B]">
               5. Pilih Aset Produk / Referensi ({selectedAssetIds.length}/10)
             </h2>
             <Link
               href="/assets"
-              className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[#E11D48] hover:underline"
+              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#57534E] hover:text-[#18181B]"
             >
               + Galeri
             </Link>
@@ -700,13 +716,13 @@ export default function NewJobPage() {
                       type="button"
                       onClick={() => toggleAsset(asset.id)}
                       aria-pressed={selected}
-                      className={`flex min-h-[60px] w-full items-center gap-3 rounded-xl border p-2.5 text-left transition ${
+                      className={`pressable flex min-h-[60px] w-full items-center gap-3 rounded-xl border p-2.5 text-left ${
                         selected
-                          ? 'border-[#E11D48] bg-rose-50/70'
-                          : 'border-[#E7E5E4] bg-[#FAF9F6] hover:border-[#D6D3D1]'
+                          ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                          : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                       }`}
                     >
-                      <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-[#E7E5E4] bg-white">
+                      <div className="media-frame h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#FAF9F6]">
                         {asset.signedUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -729,13 +745,14 @@ export default function NewJobPage() {
                         </p>
                       </div>
                       <span
-                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-bold ${
+                        aria-hidden="true"
+                        className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                           selected
                             ? 'border-[#E11D48] bg-[#E11D48] text-white'
                             : 'border-[#D6D3D1] bg-white text-transparent'
                         }`}
                       >
-                        ✓
+                        <CheckIcon className="h-3 w-3" />
                       </span>
                     </button>
                   </li>
@@ -748,11 +765,14 @@ export default function NewJobPage() {
         <button
           type="submit"
           disabled={submitting}
-          className="min-h-[52px] w-full rounded-2xl bg-[#E11D48] px-4 py-3.5 text-sm font-bold text-white shadow-xs transition hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E11D48] px-4 py-3.5 text-sm font-bold text-white shadow-[0_6px_18px_-8px_rgba(225,29,72,0.55)] hover:bg-[#BE123C] disabled:opacity-60"
         >
-          {submitting
-            ? 'Menyusun Draf Naskah & Adegan...'
-            : '✨ Buat Draf Naskah & Storyboard'}
+          <DocumentTextIcon className="h-4 w-4" />
+          <span>
+            {submitting
+              ? 'Menyusun Draf Naskah & Adegan...'
+              : 'Buat Draf Naskah & Storyboard'}
+          </span>
         </button>
       </form>
     </div>

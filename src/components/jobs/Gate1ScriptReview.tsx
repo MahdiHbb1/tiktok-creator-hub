@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import {
+  CheckIcon,
+  DocumentTextIcon,
+  VideoCameraIcon,
+} from '@/components/Icons';
+import {
   parseTalkingPoints,
   type AudioModeValue,
   type CreatorModeValue,
@@ -176,10 +181,10 @@ export function Gate1ScriptReview({
   return (
     <section
       aria-label="Tinjau Naskah Gate 1"
-      className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs"
+      className="surface-card space-y-4 rounded-[20px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
           Tahap 1 · Cek Naskah & Caption
         </span>
         <h2 className="text-lg font-bold text-[#18181B]">
@@ -360,9 +365,9 @@ export function Gate1ScriptReview({
                 <label
                   key={opt.value}
                   htmlFor={inputId}
-                  className={`flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 transition ${
+                  className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 ${
                     checked
-                      ? 'border-[#E11D48] bg-rose-50/60'
+                      ? 'border-[#18181B] bg-white ring-1 ring-[#18181B]/10'
                       : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                   }`}
                 >
@@ -397,17 +402,19 @@ export function Gate1ScriptReview({
               type="button"
               disabled={submitting || savingDraft}
               onClick={() => void handleApprove('script_only')}
-              className="min-h-[48px] w-full rounded-xl border border-[#18181B] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] transition hover:bg-[#FAF9F6] disabled:opacity-60"
+              className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#18181B] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6] disabled:opacity-60"
             >
-              {submitting ? 'Memproses...' : '📝 Script & Caption Saja'}
+              <DocumentTextIcon className="h-4 w-4" />
+              <span>{submitting ? 'Memproses...' : 'Script & Caption Saja'}</span>
             </button>
             <button
               type="button"
               disabled={submitting || savingDraft}
               onClick={() => void handleApprove('upload_vlog')}
-              className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+              className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
             >
-              {submitting ? 'Memproses...' : '🎥 Unggah Video Vlog'}
+              <VideoCameraIcon className="h-4 w-4" />
+              <span>{submitting ? 'Memproses...' : 'Unggah Video Vlog'}</span>
             </button>
           </div>
         ) : (
@@ -415,11 +422,14 @@ export function Gate1ScriptReview({
             type="button"
             disabled={submitting || savingDraft}
             onClick={() => void handleApprove()}
-            className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+            className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
           >
-            {submitting
-              ? 'Menyimpan & Melanjutkan...'
-              : '✅ Setujui Naskah & Lanjut ke Visual'}
+            <CheckIcon className="h-4 w-4" />
+            <span>
+              {submitting
+                ? 'Menyimpan & Melanjutkan...'
+                : 'Setujui Naskah & Lanjut ke Visual'}
+            </span>
           </button>
         )}
 
@@ -428,7 +438,7 @@ export function Gate1ScriptReview({
             type="button"
             disabled={submitting || savingDraft}
             onClick={() => void handleSave()}
-            className="min-h-[44px] w-full rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] px-4 py-2.5 text-xs font-semibold text-[#57534E] transition hover:text-[#18181B] disabled:opacity-60"
+            className="pressable min-h-[44px] w-full rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] px-4 py-2.5 text-xs font-semibold text-[#57534E] hover:text-[#18181B] disabled:opacity-60"
           >
             {savingDraft ? 'Menyimpan perubahan...' : 'Simpan Perubahan Draf'}
           </button>

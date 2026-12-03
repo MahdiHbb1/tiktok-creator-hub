@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { BrandMark } from '@/components/Icons';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
 import { notifyAssistStateChanged } from '@/lib/ui/creator-labels';
 
@@ -71,24 +72,28 @@ export default function SignupPage() {
 
   return (
     <div className="space-y-5 py-4">
-      <header className="space-y-1.5">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5E4] bg-white px-3 py-1 text-xs font-semibold text-[#E11D48]">
-          <span className="h-2 w-2 rounded-full bg-[#E11D48]" aria-hidden="true" />
-          Pendaftaran Kreator
+      <header className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <BrandMark className="h-9 w-9" />
+          <span className="text-sm font-bold tracking-tight text-[#18181B]">
+            TikTok Creator Hub
+          </span>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
-          Buat Akun Baru
-        </h1>
-        <p className="text-sm leading-relaxed text-[#57534E]">
-          Masukkan kode undangan untuk mulai menyiapkan profil dan gaya konten Anda.
-        </p>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+            Buat Akun Kreator
+          </h1>
+          <p className="text-sm leading-relaxed text-[#57534E]">
+            Masukkan kode undangan untuk menyiapkan profil dan gaya konten Anda.
+          </p>
+        </div>
       </header>
 
       <PrivacyNotice />
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs"
+        className="surface-card space-y-4 rounded-[20px] p-5"
       >
         <div className="space-y-1.5">
           <label
@@ -100,6 +105,7 @@ export default function SignupPage() {
           <input
             id="signup-display-name"
             type="text"
+            enterKeyHint="next"
             required
             maxLength={80}
             value={displayName}
@@ -119,7 +125,11 @@ export default function SignupPage() {
           <input
             id="signup-email"
             type="email"
+            inputMode="email"
             autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="next"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -139,6 +149,7 @@ export default function SignupPage() {
             id="signup-password"
             type="password"
             autoComplete="new-password"
+            enterKeyHint="next"
             required
             minLength={8}
             value={password}
@@ -158,11 +169,14 @@ export default function SignupPage() {
           <input
             id="signup-invite-code"
             type="text"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            enterKeyHint="done"
             required
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value)}
             placeholder="Masukkan kode undangan"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm uppercase tracking-wider text-[#18181B] placeholder:normal-case placeholder:tracking-normal placeholder:text-[#A8A29E]"
+            className="font-mono-nums min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm uppercase tracking-wider text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-[#A8A29E]"
           />
         </div>
 
@@ -178,7 +192,7 @@ export default function SignupPage() {
         <button
           type="submit"
           disabled={loading}
-          className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
         >
           {loading ? 'Mendaftarkan akun...' : 'Daftar & Lanjut'}
         </button>
@@ -188,7 +202,7 @@ export default function SignupPage() {
         Sudah punya akun?{' '}
         <Link
           href="/login"
-          className="font-semibold text-[#E11D48] underline-offset-4 hover:underline"
+          className="font-semibold text-[#18181B] underline decoration-[#D6D3D1] underline-offset-4 hover:decoration-[#18181B]"
         >
           Masuk di sini
         </Link>

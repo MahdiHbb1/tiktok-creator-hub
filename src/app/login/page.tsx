@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { BrandMark } from '@/components/Icons';
 import { notifyAssistStateChanged } from '@/lib/ui/creator-labels';
 
 interface LoginResponse {
@@ -65,22 +66,26 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-4rem)] flex-col justify-center py-6">
-      <header className="mb-6 space-y-2">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[#E7E5E4] bg-white px-3 py-1 text-xs font-semibold text-[#E11D48]">
-          <span className="h-2 w-2 rounded-full bg-[#E11D48]" aria-hidden="true" />
-          TikTok Creator Hub
+      <header className="mb-6 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <BrandMark className="h-9 w-9" />
+          <span className="text-sm font-bold tracking-tight text-[#18181B]">
+            TikTok Creator Hub
+          </span>
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
-          Selamat Datang Kembali
-        </h1>
-        <p className="text-sm leading-relaxed text-[#57534E]">
-          Masuk untuk mengelola ide video, galeri aset, dan jadwal konten TikTok Anda.
-        </p>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+            Masuk ke Studio Anda
+          </h1>
+          <p className="text-sm leading-relaxed text-[#57534E]">
+            Kelola ide video, galeri aset produk, dan jadwal tayang TikTok dari satu tempat.
+          </p>
+        </div>
       </header>
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs"
+        className="surface-card space-y-4 rounded-[20px] p-5"
       >
         <div className="space-y-1.5">
           <label
@@ -92,7 +97,11 @@ export default function LoginPage() {
           <input
             id="login-email"
             type="email"
+            inputMode="email"
             autoComplete="email"
+            autoCapitalize="none"
+            autoCorrect="off"
+            enterKeyHint="next"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -112,6 +121,7 @@ export default function LoginPage() {
             id="login-password"
             type="password"
             autoComplete="current-password"
+            enterKeyHint="done"
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -132,7 +142,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
         >
           {loading ? 'Memproses...' : 'Masuk'}
         </button>
@@ -143,12 +153,12 @@ export default function LoginPage() {
           Belum punya akun?{' '}
           <Link
             href="/signup"
-            className="font-semibold text-[#E11D48] underline-offset-4 hover:underline"
+            className="font-semibold text-[#18181B] underline decoration-[#D6D3D1] underline-offset-4 hover:decoration-[#18181B]"
           >
             Daftar dengan kode undangan
           </Link>
         </p>
-        <p className="text-xs text-[#78716C]">
+        <p className="text-xs leading-relaxed text-[#78716C]">
           Sudah menghubungkan Telegram? Anda juga bisa langsung membuka tautan cepat yang dikirim oleh bot Telegram.
         </p>
       </div>

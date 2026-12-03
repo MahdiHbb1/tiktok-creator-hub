@@ -186,15 +186,15 @@ export default function OnboardingPage() {
 
   return (
     <div className="space-y-5 py-2">
-      <header className="space-y-2">
+      <header className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center rounded-full bg-rose-50 px-3 py-1 text-xs font-semibold text-[#E11D48]">
+          <span className="tabular-nums text-xs font-semibold text-[#57534E]">
             Langkah {step} dari 3
           </span>
           {alreadyCompleted ? (
             <Link
               href="/"
-              className="inline-flex min-h-[44px] items-center px-2 text-xs font-semibold text-[#57534E] hover:text-[#18181B]"
+              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#57534E] hover:text-[#18181B]"
             >
               Kembali ke Beranda
             </Link>
@@ -210,8 +210,8 @@ export default function OnboardingPage() {
           {[1, 2, 3].map((idx) => (
             <div
               key={idx}
-              className={`h-1.5 rounded-full transition ${
-                idx <= step ? 'bg-[#E11D48]' : 'bg-[#E7E5E4]'
+              className={`h-1.5 rounded-full transition-colors duration-200 ${
+                idx <= step ? 'bg-[#18181B]' : 'bg-[#E7E5E4]'
               }`}
             />
           ))}
@@ -228,10 +228,12 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 1 ? (
-        <section className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+        <section className="surface-card space-y-4 rounded-[20px] p-5">
           <h2 className="text-base font-bold text-[#18181B]">
             1. Profil & Gaya Bahasa
           </h2>
+
+          <PrivacyNotice compact />
 
           <div className="space-y-1.5">
             <label
@@ -302,9 +304,9 @@ export default function OnboardingPage() {
                     key={preset}
                     type="button"
                     onClick={() => setTone(preset)}
-                    className={`min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
+                    className={`pressable min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium ${
                       selected
-                        ? 'border-[#E11D48] bg-rose-50 text-[#BE123C]'
+                        ? 'border-[#18181B] bg-[#18181B] text-white'
                         : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E] hover:border-[#D6D3D1]'
                     }`}
                   >
@@ -362,7 +364,7 @@ export default function OnboardingPage() {
           <button
             type="button"
             onClick={handleNextFromStep1}
-            className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#BE123C]"
+            className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C]"
           >
             Lanjut ke Langkah 2
           </button>
@@ -370,7 +372,7 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 2 ? (
-        <section className="space-y-5 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+        <section className="surface-card space-y-5 rounded-[20px] p-5">
           <h2 className="text-base font-bold text-[#18181B]">
             2. Mode Video & Jadwal Ringkasan
           </h2>
@@ -383,10 +385,10 @@ export default function OnboardingPage() {
               {CREATOR_MODE_OPTIONS.map((opt) => (
                 <label
                   key={opt.value}
-                  className={`flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                  className={`pressable flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 ${
                     defaultMode === opt.value
-                      ? 'border-[#E11D48] bg-rose-50/60'
-                      : 'border-[#E7E5E4] bg-[#FAF9F6]'
+                      ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                   }`}
                 >
                   <input
@@ -425,10 +427,10 @@ export default function OnboardingPage() {
               {AUDIO_MODE_OPTIONS.map((opt) => (
                 <label
                   key={opt.value}
-                  className={`flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition ${
+                  className={`pressable flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 ${
                     defaultAudioMode === opt.value
-                      ? 'border-[#E11D48] bg-rose-50/60'
-                      : 'border-[#E7E5E4] bg-[#FAF9F6]'
+                      ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
+                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
                   }`}
                 >
                   <input
@@ -498,7 +500,7 @@ export default function OnboardingPage() {
                 setErrorMsg(null);
                 setStep(1);
               }}
-              className="min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
+              className="pressable min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
             >
               Kembali
             </button>
@@ -508,7 +510,7 @@ export default function OnboardingPage() {
                 setErrorMsg(null);
                 setStep(3);
               }}
-              className="min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C]"
+              className="pressable min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C]"
             >
               Lanjut ke Langkah 3
             </button>
@@ -517,7 +519,7 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 3 ? (
-        <section className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+        <section className="surface-card space-y-4 rounded-[20px] p-5">
           <h2 className="text-base font-bold text-[#18181B]">
             3. Privasi & Konfirmasi Akhir
           </h2>
@@ -573,7 +575,7 @@ export default function OnboardingPage() {
               type="button"
               onClick={() => setStep(2)}
               disabled={saving}
-              className="min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6] disabled:opacity-60"
+              className="pressable min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6] disabled:opacity-60"
             >
               Kembali
             </button>
@@ -581,7 +583,7 @@ export default function OnboardingPage() {
               type="button"
               onClick={handleFinish}
               disabled={saving}
-              className="min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+              className="pressable min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
             >
               {saving ? 'Menyimpan...' : 'Simpan & Masuk Beranda'}
             </button>

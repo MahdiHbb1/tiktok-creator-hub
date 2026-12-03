@@ -111,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hasBottomNav = !shouldHideBottomNav(pathname);
 
   return (
-    <div className="min-h-dvh bg-[#F3F0EA] text-[#18181B]">
+    <div className="min-h-dvh bg-[#EFECE6] text-[#18181B]">
       {assistState.isAdminAssist ? (
         <AdminAssistBanner
           targetName={assistState.targetName}
@@ -121,11 +121,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       ) : null}
 
       <div
-        className={`mx-auto min-h-dvh w-full max-w-[480px] bg-[#FAF9F6] shadow-[0_0_0_1px_rgba(231,229,228,0.9)] ${
-          hasBottomNav ? 'pb-24' : 'pb-10'
+        className={`mx-auto min-h-dvh w-full max-w-[480px] bg-[#FAF9F6] shadow-[0_0_0_1px_rgba(24,24,27,0.06),0_18px_48px_-24px_rgba(24,24,27,0.16)] ${
+          hasBottomNav
+            ? 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
+            : 'pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]'
         }`}
       >
-        <main className="px-4 pt-5">{children}</main>
+        <main className="px-4 pt-[calc(1.25rem+env(safe-area-inset-top,0px))]">
+          {children}
+        </main>
       </div>
 
       <BottomNav />

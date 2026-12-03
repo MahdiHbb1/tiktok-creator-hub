@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { PauseIcon, PlayIcon } from '@/components/Icons';
 import {
   MAX_EPHEMERAL_UPLOAD_BYTES,
   resolveBrowserFileMime,
@@ -144,10 +145,10 @@ export function VlogTeleprompterPanel({
   return (
     <section
       aria-label="Teleprompter Vlog"
-      className="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs"
+      className="surface-card space-y-4 rounded-[20px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+        <span className="inline-flex rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
           Teleprompter Siap Rekam
         </span>
         <h2 className="text-lg font-bold text-[#18181B]">
@@ -169,7 +170,7 @@ export function VlogTeleprompterPanel({
               key={preset.label}
               type="button"
               onClick={() => setFontStep(idx)}
-              className={`min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+              className={`pressable min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                 fontStep === idx
                   ? 'border-[#18181B] bg-[#18181B] text-white'
                   : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E] hover:text-[#18181B]'
@@ -183,13 +184,18 @@ export function VlogTeleprompterPanel({
         <button
           type="button"
           onClick={() => setAutoScrolling((prev) => !prev)}
-          className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+          className={`pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
             autoScrolling
-              ? 'border-[#E11D48] bg-rose-50 text-[#E11D48]'
+              ? 'border-[#E11D48] bg-rose-50 text-[#BE123C]'
               : 'border-[#D6D3D1] bg-white text-[#18181B] hover:bg-[#FAF9F6]'
           }`}
         >
-          {autoScrolling ? '⏸️ Jeda Gulir' : '▶️ Gulir Otomatis'}
+          {autoScrolling ? (
+            <PauseIcon className="h-3.5 w-3.5" />
+          ) : (
+            <PlayIcon className="h-3.5 w-3.5" />
+          )}
+          <span>{autoScrolling ? 'Jeda Gulir' : 'Gulir Otomatis'}</span>
         </button>
       </div>
 
@@ -197,7 +203,7 @@ export function VlogTeleprompterPanel({
         ref={scrollContainerRef}
         tabIndex={0}
         aria-label="Layar gulir teleprompter"
-        className="max-h-80 overflow-y-auto rounded-2xl bg-[#18181B] p-5 text-[#FAF9F6] shadow-inner"
+        className="max-h-80 overflow-y-auto overscroll-y-contain rounded-2xl bg-[#18181B] p-5 text-[#FAF9F6] shadow-inner"
       >
         {hookText?.trim() ? (
           <div className="mb-4 border-b border-zinc-700 pb-3">

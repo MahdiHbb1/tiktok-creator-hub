@@ -4,6 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CopyIcon,
+  RefreshIcon,
+} from '@/components/Icons';
+import {
   Gate1ScriptReview,
   type Gate1SubmitPayload,
 } from '@/components/jobs/Gate1ScriptReview';
@@ -45,6 +51,28 @@ const POLLING_STATUSES = new Set([
   'generating_visuals',
   'rendering_video',
 ]);
+
+function getStageProgressIndex(status: JobDetailDto['status']): number {
+  switch (status) {
+    case 'idea_received':
+    case 'awaiting_script_approval':
+      return 0;
+    case 'script_ready':
+    case 'awaiting_footage':
+    case 'generating_visuals':
+    case 'awaiting_visual_approval':
+      return 1;
+    case 'rendering_video':
+      return 2;
+    case 'awaiting_video_approval':
+    case 'scheduled':
+    case 'published':
+    case 'archived':
+      return 3;
+    case 'failed':
+      return -1;
+  }
+}
 
 export default function JobStudioPage() {
   const params = useParams<{ id: string }>();
@@ -143,15 +171,18 @@ export default function JobStudioPage() {
     };
   }, [loadJobBundle]);
 
+  const jobStatus = job?.status;
+  const loadedJobId = job?.id;
+
   useEffect(() => {
-    if (!job || !POLLING_STATUSES.has(job.status)) return;
+    if (!loadedJobId || !jobStatus || !POLLING_STATUSES.has(jobStatus)) return;
     const timer = window.setInterval(() => {
       void loadJobBundle({ silent: true });
     }, 8000);
     return () => {
       window.clearInterval(timer);
     };
-  }, [job, loadJobBundle]);
+  }, [loadedJobId, jobStatus, loadJobBundle]);
 
   const talkingPoints = useMemo(
     () => parseTalkingPoints(job?.talking_points_json),
@@ -487,15 +518,17 @@ export default function JobStudioPage() {
         </div>
         <Link
           href="/"
-          className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E7E5E4] bg-white px-4 py-2 text-xs font-semibold text-[#18181B]"
+          className="pressable surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#18181B]"
         >
-          ← Kembali ke Beranda
+          <ArrowLeftIcon className="h-3.5 w-3.5" />
+          <span>Kembali ke Beranda</span>
         </Link>
       </div>
     );
   }
 
   const statusMeta = JOB_STATUS_META[job.status];
+  const stageIdx = getStageProgressIndex(job.status);
   const displayTitle =
     job.title?.trim() ||
     job.hook_text?.trim() ||
@@ -508,32 +541,66 @@ export default function JobStudioPage() {
 
   return (
     <div className="space-y-5">
-      <header className="space-y-2">
+      <header className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#18181B]"
+            className="pressable surface-card inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-xs font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
           >
-            ← Beranda
+            <ArrowLeftIcon className="h-3.5 w-3.5" />
+            <span>Beranda</span>
           </Link>
           <span
-            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
+            className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
           >
             {statusMeta.label}
           </span>
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-wide text-[#E11D48] uppercase">
+          <p className="text-xs font-semibold text-[#57534E]">
             {getModeLabel(job.mode)}
           </p>
           <h1 className="text-xl font-bold tracking-tight text-[#18181B]">
             {displayTitle}
           </h1>
-          <p className="text-xs text-[#78716C]">
+          <p className="tabular-nums text-xs text-[#78716C]">
             Diperbarui {formatShortDateTimeId(job.updated_at || job.created_at)}
           </p>
         </div>
+
+        {stageIdx >= 0 ? (
+          <ol
+            aria-label="Tahapan produksi"
+            className="grid grid-cols-4 gap-1.5 pt-0.5"
+          >
+            {(
+              [
+                'Naskah',
+                job.mode === 'vlog_affiliate' ? 'Rekaman' : 'Visual',
+                'Render',
+                'Siap',
+              ] as const
+            ).map((label, idx) => (
+              <li key={label} className="space-y-1">
+                <div
+                  className={`h-1.5 rounded-full transition-colors duration-200 ${
+                    idx <= stageIdx ? 'bg-[#18181B]' : 'bg-[#E7E5E4]'
+                  }`}
+                />
+                <span
+                  className={`block text-[10px] font-medium ${
+                    idx === stageIdx
+                      ? 'font-semibold text-[#18181B]'
+                      : 'text-[#78716C]'
+                  }`}
+                >
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
       </header>
 
       {errorMsg ? (
@@ -555,7 +622,7 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'idea_received' ? (
-        <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+        <section className="surface-card space-y-3 rounded-[20px] p-5">
           <h2 className="text-base font-bold text-[#18181B]">
             Sedang Menyusun Draf Naskah...
           </h2>
@@ -565,9 +632,10 @@ export default function JobStudioPage() {
           <button
             type="button"
             onClick={() => void loadJobBundle()}
-            className="min-h-[44px] rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
           >
-            🔄 Segarkan Status
+            <RefreshIcon className="h-3.5 w-3.5" />
+            <span>Segarkan Status</span>
           </button>
         </section>
       ) : null}
@@ -597,7 +665,7 @@ export default function JobStudioPage() {
             showUpload={false}
           />
 
-          <section className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xs">
+          <section className="surface-card space-y-3 rounded-[20px] p-5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-[#18181B]">
                 Caption Siap Salin (1-Tap)
@@ -605,9 +673,14 @@ export default function JobStudioPage() {
               <button
                 type="button"
                 onClick={() => void handleCopyScriptCaption()}
-                className="min-h-[44px] rounded-xl bg-[#E11D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#BE123C]"
+                className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
               >
-                {copiedScriptCaption ? '✓ Tersalin' : '📋 Salin Caption'}
+                {copiedScriptCaption ? (
+                  <CheckIcon className="h-3.5 w-3.5" />
+                ) : (
+                  <CopyIcon className="h-3.5 w-3.5" />
+                )}
+                <span>{copiedScriptCaption ? 'Tersalin' : 'Salin Caption'}</span>
               </button>
             </div>
             <pre className="whitespace-pre-wrap rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5 font-sans text-xs leading-relaxed text-[#18181B]">
@@ -617,9 +690,10 @@ export default function JobStudioPage() {
               type="button"
               disabled={isAdminAssist || publishing}
               onClick={() => void handleMarkPublished()}
-              className="min-h-[44px] w-full rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              ✅ Tandai Sudah Tayang di TikTok
+              <CheckIcon className="h-4 w-4" />
+              <span>Tandai Sudah Tayang di TikTok</span>
             </button>
             {isAdminAssist ? (
               <p className="text-xs text-amber-900">
@@ -689,22 +763,23 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'rendering_video' ? (
-        <section className="space-y-3 rounded-2xl border border-sky-200 bg-white p-5 shadow-xs">
-          <span className="inline-flex rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+        <section className="surface-card space-y-3 rounded-[20px] border border-sky-200/80 p-5">
+          <span className="inline-flex rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
             Merender Video 9:16
           </span>
           <h2 className="text-base font-bold text-[#18181B]">
             Video Anda Sedang Dirakit...
           </h2>
           <p className="text-xs leading-relaxed text-[#57534E]">
-            Worker sedang menggabungkan gambar, suara, dan subtitle. Proses ini biasanya memakan waktu 1–2 menit. Anda akan mendapat notifikasi saat selesai.
+            Worker sedang menggabungkan gambar, suara, dan subtitle. Proses ini biasanya memakan waktu 1-2 menit. Anda akan mendapat notifikasi saat selesai.
           </p>
           <button
             type="button"
             onClick={() => void loadJobBundle()}
-            className="min-h-[44px] rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-4 py-2 text-xs font-semibold text-[#18181B]"
           >
-            🔄 Cek Status Render Sekarang
+            <RefreshIcon className="h-3.5 w-3.5" />
+            <span>Cek Status Render Sekarang</span>
           </button>
         </section>
       ) : null}
@@ -754,7 +829,7 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'failed' ? (
-        <section className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-5 shadow-xs">
+        <section className="space-y-3 rounded-[20px] border border-rose-200 bg-rose-50/70 p-5">
           <h2 className="text-base font-bold text-rose-950">
             Proses Terhenti Sementara
           </h2>
@@ -771,14 +846,15 @@ export default function JobStudioPage() {
             type="button"
             disabled={retrying}
             onClick={() => void handleRetry()}
-            className="min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#BE123C] disabled:opacity-60"
+            className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
           >
-            {retrying ? 'Memulihkan Proyek...' : '🔄 Coba Lagi'}
+            <RefreshIcon className="h-4 w-4" />
+            <span>{retrying ? 'Memulihkan Proyek...' : 'Coba Lagi'}</span>
           </button>
         </section>
       ) : null}
 
-      <section className="rounded-2xl border border-[#E7E5E4] bg-white p-4">
+      <section className="surface-card rounded-[20px] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-[#78716C]">Kelola proyek ini</p>
           {confirmDelete ? (
@@ -787,7 +863,7 @@ export default function JobStudioPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => setConfirmDelete(false)}
-                className="min-h-[44px] rounded-xl border border-[#D6D3D1] px-3 py-2 text-xs font-semibold text-[#57534E]"
+                className="pressable min-h-[44px] rounded-xl border border-[#D6D3D1] px-3 py-2 text-xs font-semibold text-[#57534E]"
               >
                 Batal
               </button>
@@ -795,7 +871,7 @@ export default function JobStudioPage() {
                 type="button"
                 disabled={deleting}
                 onClick={() => void handleDeleteJob()}
-                className="min-h-[44px] rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
+                className="pressable min-h-[44px] rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-800 disabled:opacity-60"
               >
                 {deleting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
               </button>

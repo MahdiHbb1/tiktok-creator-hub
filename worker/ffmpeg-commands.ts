@@ -10,6 +10,15 @@ export type SceneMotionPreset =
   | 'pan_right'
   | 'static_card';
 
+export const SCENE_TRANSITION_PRESETS = [
+  'cut',
+  'fade',
+  'slideleft',
+  'wipeleft',
+] as const;
+
+export type SceneTransitionPreset = (typeof SCENE_TRANSITION_PRESETS)[number];
+
 export interface ProductSceneInput {
   path: string;
   kind?: 'image' | 'video';
@@ -25,6 +34,8 @@ export interface ProductRenderOpts {
   sceneInputs?: ProductSceneInput[];
   motionPresets?: SceneMotionPreset[];
   blurBackdropFlags?: boolean[];
+  transitionPreset?: SceneTransitionPreset;
+  transitionDurationSec?: number;
   audioMode: ProductAudioMode;
   audioPath?: string | null;
   assPath?: string | null;
@@ -211,10 +222,45 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
     );
   }
 
-  const videoConcatOut = safeAssPath ? '[vcat]' : '[vout]';
-  filterSteps.push(
-    `${concatLabels.join('')}concat=n=${scenes.length}:v=1:a=0${videoConcatOut}`,
+  const requestedTransition = opts.transitionPreset ?? 'cut';
+  const useXfade =
+    scenes.length >= 2 &&
+    requestedTransition !== 'cut' &&
+    (SCENE_TRANSITION_PRESETS as readonly string[]).includes(requestedTransition);
+
+  const rawTransitionDur =
+    typeof opts.transitionDurationSec === 'number' &&
+    Number.isFinite(opts.transitionDurationSec) &&
+    opts.transitionDurationSec > 0
+      ? opts.transitionDurationSec
+      : 0.4;
+
+  const minSceneDuration = Math.min(...scenes.map((s) => s.durationSec));
+  const safeTransitionDur = Number(
+    Math.min(rawTransitionDur, Math.max(0.15, minSceneDuration * 0.4)).toFixed(3),
   );
+
+  const videoConcatOut = safeAssPath ? '[vcat]' : '[vout]';
+  if (useXfade) {
+    let prevLabel = concatLabels[0];
+    let cumulativeDuration = scenes[0].durationSec;
+    for (let i = 1; i < scenes.length; i++) {
+      const offset = Number(
+        Math.max(0.05, cumulativeDuration - safeTransitionDur).toFixed(3),
+      );
+      const outLabel =
+        i === scenes.length - 1 ? videoConcatOut : `[vxf${i}]`;
+      filterSteps.push(
+        `${prevLabel}${concatLabels[i]}xfade=transition=${requestedTransition}:duration=${safeTransitionDur}:offset=${offset}${outLabel}`,
+      );
+      prevLabel = outLabel;
+      cumulativeDuration = offset + scenes[i].durationSec;
+    }
+  } else {
+    filterSteps.push(
+      `${concatLabels.join('')}concat=n=${scenes.length}:v=1:a=0${videoConcatOut}`,
+    );
+  }
   if (safeAssPath) {
     filterSteps.push(`[vcat]ass=${safeAssPath}[vout]`);
   }
@@ -241,9 +287,21 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
       }
       audioLabels.push(`[a${i}]`);
     }
-    filterSteps.push(
-      `${audioLabels.join('')}concat=n=${scenes.length}:v=0:a=1[acat]`,
-    );
+    if (useXfade) {
+      let prevAudioLabel = audioLabels[0];
+      for (let i = 1; i < audioLabels.length; i++) {
+        const outAudioLabel =
+          i === audioLabels.length - 1 ? '[acat]' : `[axf${i}]`;
+        filterSteps.push(
+          `${prevAudioLabel}${audioLabels[i]}acrossfade=d=${safeTransitionDur}:c1=tri:c2=tri${outAudioLabel}`,
+        );
+        prevAudioLabel = outAudioLabel;
+      }
+    } else {
+      filterSteps.push(
+        `${audioLabels.join('')}concat=n=${scenes.length}:v=0:a=1[acat]`,
+      );
+    }
     filterSteps.push('[acat]loudnorm=I=-14:TP=-1.5:LRA=11[aout]');
   } else if (audioInputIndex !== null) {
     filterSteps.push(`[${audioInputIndex}:a]anull[aout]`);
@@ -273,6 +331,45 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
   );
 
   return args;
+}
+
+export interface FrameSequenceOpts {
+  framesPattern: string;
+  fps?: number;
+  outputPath: string;
+}
+
+/**
+ * Builds shell-safe `ffmpeg` arguments to encode deterministic PNG motion frames
+ * into a 1080x1920 H.264 `yuv420p` intermediate clip for kinetic motion cards.
+ */
+export function buildFrameSequenceToMp4Args(opts: FrameSequenceOpts): string[] {
+  const safePattern = assertSafeFilePath(opts.framesPattern, 'framesPattern');
+  const safeOutput = assertSafeFilePath(opts.outputPath, 'output');
+  const fps =
+    typeof opts.fps === 'number' && Number.isFinite(opts.fps) && opts.fps > 0
+      ? Math.round(opts.fps)
+      : DEFAULT_FPS;
+
+  return [
+    '-y',
+    '-framerate',
+    String(fps),
+    '-i',
+    safePattern,
+    '-vf',
+    `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},setsar=1,format=yuv420p`,
+    '-c:v',
+    'libx264',
+    '-crf',
+    '20',
+    '-preset',
+    'fast',
+    '-pix_fmt',
+    'yuv420p',
+    '-an',
+    safeOutput,
+  ];
 }
 
 /**

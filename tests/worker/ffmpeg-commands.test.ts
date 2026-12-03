@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
+  buildFrameSequenceToMp4Args,
   buildProductPromoArgs,
   buildVlogAutoTrimArgs,
   buildSubtitleOnlyArgs,
@@ -104,6 +105,64 @@ describe('ffmpeg-commands', () => {
     expect(segments[0].end).toBeLessThanOrEqual(4.2);
     expect(segments[1].start).toBeGreaterThanOrEqual(5.8);
     expect(segments[1].end).toBe(10.0);
+  });
+
+  it('chains FFmpeg xfade transitions across multiple scenes with clamped duration, synced acrossfade audio, and builds frame-sequence MP4 args', () => {
+    const xfadeArgs = buildProductPromoArgs({
+      imagePaths: ['/tmp/s1.jpg', '/tmp/s2.jpg', '/tmp/s3.jpg'],
+      durationsSec: [4, 3, 5],
+      transitionPreset: 'slideleft',
+      transitionDurationSec: 0.5,
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/out.mp4',
+    });
+    const fc = xfadeArgs[xfadeArgs.indexOf('-filter_complex') + 1];
+    expect(fc).toContain('xfade=transition=slideleft:duration=0.5:offset=3.5');
+    expect(fc).toContain('xfade=transition=slideleft:duration=0.5:offset=6');
+    expect(fc).not.toContain('concat=n=3:v=1');
+
+    // Short scene durations clamp xfade transition cleanly so offset never goes negative
+    const shortArgs = buildProductPromoArgs({
+      imagePaths: ['/tmp/a.jpg', '/tmp/b.jpg'],
+      durationsSec: [0.8, 0.8],
+      transitionPreset: 'fade',
+      transitionDurationSec: 1.5,
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/short.mp4',
+    });
+    const shortFc = shortArgs[shortArgs.indexOf('-filter_complex') + 1];
+    expect(shortFc).toMatch(/xfade=transition=fade:duration=0\.32:offset=0\.48/);
+
+    // Native clip audio uses acrossfade matching xfade duration
+    const nativeXfadeArgs = buildProductPromoArgs({
+      imagePaths: [],
+      durationsSec: [],
+      sceneInputs: [
+        { path: '/tmp/clip1.mp4', kind: 'video', durationSec: 4, hasAudio: true },
+        { path: '/tmp/photo2.jpg', kind: 'image', durationSec: 3 },
+      ],
+      transitionPreset: 'wipeleft',
+      transitionDurationSec: 0.4,
+      audioMode: 'silent_or_native',
+      outputPath: '/tmp/native-xfade.mp4',
+    });
+    const nativeFc = nativeXfadeArgs[nativeXfadeArgs.indexOf('-filter_complex') + 1];
+    expect(nativeFc).toContain('xfade=transition=wipeleft:duration=0.4:offset=3.6');
+    expect(nativeFc).toContain('acrossfade=d=0.4');
+    expect(nativeFc).toContain('loudnorm');
+
+    // Frame sequence encoder builds shell-safe 1080x1920 H.264 args
+    const seqArgs = buildFrameSequenceToMp4Args({
+      framesPattern: '/tmp/frames/frame-%04d.png',
+      fps: 24,
+      outputPath: '/tmp/card-anim.mp4',
+    });
+    expect(seqArgs).toContain('-framerate');
+    expect(seqArgs).toContain('24');
+    expect(seqArgs).toContain('/tmp/frames/frame-%04d.png');
+    expect(seqArgs).toContain('libx264');
+    expect(seqArgs).toContain('yuv420p');
+    expect(seqArgs[seqArgs.length - 1]).toBe('/tmp/card-anim.mp4');
   });
 });
 
@@ -649,5 +708,149 @@ describe('worker/render sandbox & least-privilege execution', () => {
     expect(subs[0].words_json[0].word.length).toBe(120);
     expect(subs[0].words_json[0].start_ms).toBe(0);
     expect(subs[0].words_json[0].end_ms).toBe(0);
+  });
+
+  it('captures deterministic multi-frame kinetic motion cards via page.evaluate, closes pages, and passes manifest transitionPreset into FFmpeg xfade', async () => {
+    const secret = 'r'.repeat(32);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const manifest = {
+      jobId: '55555555-5555-4555-8555-555555555588',
+      renderRunId: '77777777-7777-4777-8777-777777777788',
+      creatorId: '11111111-1111-4111-8111-111111111111',
+      mode: 'product_promo' as const,
+      audioMode: 'silent_or_native' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Promo Kinetic',
+      hookText: 'Hemat 50% Hari Ini',
+      voiceoverScript: 'Cek keranjang sekarang.',
+      isAigc: false,
+      uploadPath: 'c1/j88/final.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: 'c1/j88/base.mp4',
+      baseUploadUrl: 'https://storage.test/upload/base.mp4',
+      baseVideoDownloadUrl: null,
+      transitionPreset: 'slideleft' as const,
+      motionTemplate: 'promo_price_drop' as const,
+      scenes: [
+        {
+          id: 'sc-card',
+          scene_index: 0,
+          duration_sec: 2,
+          narration_text: 'Hemat 50% hari ini.',
+          on_screen_text: 'DISKON 50%',
+          visual_type: 'html_motion_card' as const,
+          motion_preset: 'static_card' as const,
+          downloadUrl: null,
+        },
+        {
+          id: 'sc-photo',
+          scene_index: 1,
+          duration_sec: 3,
+          narration_text: 'Lihat detail bahannya.',
+          on_screen_text: 'Detail Produk',
+          visual_type: 'locked_product_photo' as const,
+          motion_preset: 'zoom_in' as const,
+          downloadUrl: 'https://storage.test/download/product.png',
+        },
+      ],
+      inputs: [],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const progressValues: number[] = [];
+    const capturedHtml: string[] = [];
+    const pageCloseMock = vi.fn().mockResolvedValue(undefined);
+    const ffmpegCalls: string[][] = [];
+
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      if (url.includes('/download/product.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      if (url.includes('/upload/')) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell: boolean }) => {
+      expect(opts.shell).toBe(false);
+      if (cmd === 'ffprobe') {
+        return {
+          stdout: '{"format":{"duration":"5.0"},"streams":[{"codec_type":"video","width":1080,"height":1920}]}',
+          stderr: '',
+        };
+      }
+      if (cmd === 'ffmpeg') {
+        ffmpegCalls.push(args);
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') {
+          writeFileSync(outPath, Buffer.from('FAKE_MP4'));
+        }
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: manifest.jobId,
+        renderRunId: manifest.renderRunId,
+        manifestUrl: `https://app.example.test/api/internal/render-manifest?job_id=${manifest.jobId}&render_run_id=${manifest.renderRunId}`,
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      {
+        fetchFn: fakeFetch as unknown as typeof fetch,
+        execFileFn: fakeExec,
+        launchBrowserFn: async () => ({
+          newPage: async () => ({
+            route: async () => undefined,
+            setContent: async (html: string) => {
+              capturedHtml.push(html);
+            },
+            evaluate: async <T,>(_fn: (arg: T) => void, arg: T) => {
+              if (typeof arg === 'number') {
+                progressValues.push(arg);
+              }
+            },
+            screenshot: async ({ path: outPath }: { path: string }) => {
+              const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+              writeFileSync(outPath, buf);
+              return buf;
+            },
+            close: pageCloseMock,
+          }),
+          close: async () => undefined,
+        }),
+      },
+    );
+
+    expect(res.status).toBe('succeeded');
+    expect(capturedHtml).toHaveLength(1);
+    expect(capturedHtml[0]).toContain('data-template="promo_price_drop"');
+    expect(capturedHtml[0]).not.toContain('<script>');
+    expect(progressValues.length).toBeGreaterThanOrEqual(12);
+    expect(progressValues[0]).toBe(0);
+    expect(progressValues[progressValues.length - 1]).toBe(1);
+    expect(pageCloseMock).toHaveBeenCalledTimes(1);
+
+    // First FFmpeg call encodes the captured PNG frame sequence into an MP4 clip
+    const frameEncodeCall = ffmpegCalls.find((a) => a.includes('-framerate'));
+    expect(frameEncodeCall).toBeDefined();
+    expect(frameEncodeCall!.some((a) => a.includes('frame-%04d.png'))).toBe(true);
+
+    // Second FFmpeg call stitches scenes using xfade=transition=slideleft
+    const stitchCall = ffmpegCalls.find((a) => a.includes('-filter_complex'));
+    expect(stitchCall).toBeDefined();
+    const fc = stitchCall![stitchCall!.indexOf('-filter_complex') + 1];
+    expect(fc).toContain('xfade=transition=slideleft');
   });
 });

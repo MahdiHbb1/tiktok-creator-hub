@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { renderSafeMotionCardHtml } from '@/lib/media/motion-card-html';
+import {
+  MOTION_CARD_TEMPLATES,
+  renderSafeMotionCardHtml,
+  resolveMotionCardTemplate,
+} from '@/lib/media/motion-card-html';
 
 describe('motion-card-html', () => {
   it('escapes HTML tags and scripts completely for Playwright 1080x1920 capture', () => {
@@ -34,5 +38,58 @@ describe('motion-card-html', () => {
       accentHex: '#0EA5E9',
     });
     expect(validAccentHtml).toContain('#0EA5E9');
+  });
+
+  it('supports 4 kinetic studio templates driven by pure CSS --p progress without any <script> tags or external URLs', () => {
+    expect(MOTION_CARD_TEMPLATES).toEqual([
+      'kinetic_hook',
+      'promo_price_drop',
+      'step_list_reveal',
+      'editorial_quote',
+    ]);
+    expect(resolveMotionCardTemplate('promo_price_drop')).toBe('promo_price_drop');
+    expect(resolveMotionCardTemplate('unknown_value')).toBe('kinetic_hook');
+
+    for (const template of MOTION_CARD_TEMPLATES) {
+      const html = renderSafeMotionCardHtml({
+        headline: 'Hemat 30% Hari Ini',
+        body: 'Poin satu\nPoin dua',
+        badgeText: 'Rp49.000',
+        accentHex: '#E11D48',
+        template,
+        progress: 0.45,
+        stepIndex: 1,
+        totalSteps: 4,
+      });
+
+      expect(html).toContain(`data-template="${template}"`);
+      expect(html).toContain('--p: 0.45');
+      expect(html).not.toContain('<script');
+      expect(html).not.toContain('http://');
+      expect(html).not.toContain('https://');
+      expect(html).toContain('width: 1080px');
+      expect(html).toContain('height: 1920px');
+    }
+
+    // kinetic_hook splits headline into staggered kinetic word spans
+    const hookHtml = renderSafeMotionCardHtml({
+      headline: 'Bongkar Rahasia <svg>Kopi</svg>',
+      template: 'kinetic_hook',
+      progress: 0.25,
+    });
+    expect(hookHtml).toContain('class="kw"');
+    expect(hookHtml).toContain('&lt;svg&gt;Kopi&lt;/svg&gt;');
+    expect(hookHtml).not.toContain('<svg>');
+
+    // step_list_reveal splits multi-line body into numbered step rows
+    const stepHtml = renderSafeMotionCardHtml({
+      headline: '3 Langkah Cepat',
+      body: 'Siapkan bahan\nAduk rata\nSajikan hangat',
+      template: 'step_list_reveal',
+      progress: 0.8,
+    });
+    expect(stepHtml).toContain('class="step-item"');
+    expect(stepHtml).toContain('Siapkan bahan');
+    expect(stepHtml).toContain('Sajikan hangat');
   });
 });

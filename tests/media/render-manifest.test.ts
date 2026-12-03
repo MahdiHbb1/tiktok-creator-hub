@@ -1321,4 +1321,71 @@ describe('least-privilege render manifest', () => {
     expect(state.jobs.get(vlogPostUploadJobId)?.status).toBe('failed');
     expect(state.jobs.get(vlogPostUploadJobId)?.last_failed_stage).toBe('rendering_video');
   });
+
+  it('forwards validated transitionPreset and motionTemplate through /render dispatch into signed render-manifest', async () => {
+    setSessionCookie(CREATOR_1);
+
+    // Invalid transitionPreset is rejected with 400
+    const badRes = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_1}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'full',
+          transitionPreset: 'explode_3d',
+        }),
+      }),
+      { params: Promise.resolve({ id: JOB_1 }) },
+    );
+    expect(badRes.status).toBe(400);
+
+    // Valid transitionPreset and motionTemplate are appended to workflow_dispatch manifest_url
+    const okRes = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_1}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'full',
+          transitionPreset: 'slideleft',
+          motionTemplate: 'promo_price_drop',
+        }),
+      }),
+      { params: Promise.resolve({ id: JOB_1 }) },
+    );
+    expect(okRes.status).toBe(202);
+    const { renderRunId } = await okRes.json();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const dispatchBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body ?? '{}')) as {
+      inputs?: { manifest_url?: string };
+    };
+    const manifestUrl = dispatchBody.inputs?.manifest_url ?? '';
+    expect(manifestUrl).toContain('transition=slideleft');
+    expect(manifestUrl).toContain('motion_template=promo_price_drop');
+
+    // GET /api/internal/render-manifest parses them cleanly into the signed manifest
+    const sig = signHmac(`${JOB_1}:${renderRunId}`, SECRET);
+    const manifestRes = await manifestGet(
+      new Request(manifestUrl, {
+        headers: { 'x-render-signature': sig },
+      }),
+    );
+    expect(manifestRes.status).toBe(200);
+    const manifest = await manifestRes.json();
+    expect(manifest.transitionPreset).toBe('slideleft');
+    expect(manifest.motionTemplate).toBe('promo_price_drop');
+
+    // Unknown query param values are safely ignored without error
+    const ignoredRes = await manifestGet(
+      new Request(
+        `https://app.example.test/api/internal/render-manifest?job_id=${JOB_1}&render_run_id=${renderRunId}&transition=bogus&motion_template=bogus`,
+        {
+          headers: { 'x-render-signature': sig },
+        },
+      ),
+    );
+    expect(ignoredRes.status).toBe(200);
+    const ignoredManifest = await ignoredRes.json();
+    expect(ignoredManifest.transitionPreset).toBeUndefined();
+    expect(ignoredManifest.motionTemplate).toBeUndefined();
+  });
 });

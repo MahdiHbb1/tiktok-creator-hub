@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -15,13 +16,17 @@ import {
   buildTikTokAssSubtitle,
   type SubtitleSegment,
 } from '../src/lib/media/ass-subtitle';
-import { renderSafeMotionCardHtml } from '../src/lib/media/motion-card-html';
+import {
+  renderSafeMotionCardHtml,
+  type MotionCardTemplate,
+} from '../src/lib/media/motion-card-html';
 import type {
   SignedManifestScene,
   SignedRenderManifest,
 } from '../src/lib/media/render-dispatch';
 import { signHmac } from '../src/lib/security/crypto';
 import {
+  buildFrameSequenceToMp4Args,
   buildProductPromoArgs,
   buildSilenceDetectArgs,
   buildSubtitleOnlyArgs,
@@ -61,7 +66,9 @@ export interface PlaywrightPageLike {
     html: string,
     options?: { waitUntil?: 'load' | 'domcontentloaded' | 'networkidle' },
   ): Promise<void>;
+  evaluate?: <T>(fn: (arg: T) => void, arg: T) => Promise<void>;
   screenshot(options: { path: string; type?: 'png' | 'jpeg' }): Promise<Buffer>;
+  close?: () => Promise<void>;
 }
 
 export interface PlaywrightBrowserLike {
@@ -479,21 +486,120 @@ function buildFallbackSceneSubtitles(
   return segments;
 }
 
-async function renderMotionCardPng(
-  scene: SignedManifestScene,
-  manifestTitle: string | null,
-  outPngPath: string,
-  browser: PlaywrightBrowserLike,
-): Promise<void> {
-  const html = renderSafeMotionCardHtml({
-    headline: scene.on_screen_text || manifestTitle || 'TikTok Creator Hub',
-    body: scene.narration_text || undefined,
-  });
+async function renderMotionCardScene(params: {
+  scene: SignedManifestScene;
+  sceneKey: string;
+  stepIndex: number;
+  totalSteps: number;
+  manifestTitle: string | null;
+  motionTemplate?: MotionCardTemplate;
+  workDir: string;
+  browser: PlaywrightBrowserLike;
+  execFn: ExecFileFn;
+}): Promise<ProductSceneInput> {
+  const {
+    scene,
+    sceneKey,
+    stepIndex,
+    totalSteps,
+    manifestTitle,
+    motionTemplate,
+    workDir,
+    browser,
+    execFn,
+  } = params;
+
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  // Hard sandbox: block 100% of external network requests inside headless capture
-  await page.route('**/*', (route) => route.abort());
-  await page.setContent(html, { waitUntil: 'load' });
-  await page.screenshot({ path: outPngPath, type: 'png' });
+  const canAnimate = typeof page.evaluate === 'function';
+
+  if (canAnimate) {
+    const framesDir = path.join(workDir, `frames-${sceneKey}`);
+    mkdirSync(framesDir, { recursive: true });
+    const cardMp4Path = path.join(workDir, `scene-${sceneKey}.mp4`);
+
+    const safeDur = Math.max(
+      1,
+      Math.min(12, Number.isFinite(scene.duration_sec) ? scene.duration_sec : 3),
+    );
+    const effectiveFps = Math.max(10, Math.min(15, Math.floor(90 / safeDur)));
+    const totalFrames = Math.max(12, Math.round(safeDur * effectiveFps));
+
+    try {
+      const html = renderSafeMotionCardHtml({
+        headline: scene.on_screen_text || manifestTitle || 'TikTok Creator Hub',
+        body: scene.narration_text || undefined,
+        template: motionTemplate,
+        progress: 0,
+        stepIndex,
+        totalSteps,
+      });
+      // Hard sandbox: block 100% of external network requests inside headless capture
+      await page.route('**/*', (route) => route.abort());
+      await page.setContent(html, { waitUntil: 'load' });
+
+      for (let f = 0; f < totalFrames; f++) {
+        const progress =
+          totalFrames <= 1 ? 1 : Number((f / (totalFrames - 1)).toFixed(4));
+        await page.evaluate!((p: number) => {
+          document.documentElement.style.setProperty('--p', String(p));
+        }, progress);
+        const framePath = path.join(
+          framesDir,
+          `frame-${String(f + 1).padStart(4, '0')}.png`,
+        );
+        await page.screenshot({ path: framePath, type: 'png' });
+      }
+    } finally {
+      await page.close?.().catch(() => undefined);
+    }
+
+    try {
+      await execFn(
+        'ffmpeg',
+        buildFrameSequenceToMp4Args({
+          framesPattern: path.join(framesDir, 'frame-%04d.png'),
+          fps: effectiveFps,
+          outputPath: cardMp4Path,
+        }),
+        { shell: false },
+      );
+    } finally {
+      rmSync(framesDir, { recursive: true, force: true });
+    }
+
+    return {
+      path: cardMp4Path,
+      kind: 'video',
+      durationSec: scene.duration_sec,
+      motionPreset: 'static_card',
+      hasAudio: false,
+    };
+  }
+
+  const cardPngPath = path.join(workDir, `scene-${sceneKey}.png`);
+  try {
+    const html = renderSafeMotionCardHtml({
+      headline: scene.on_screen_text || manifestTitle || 'TikTok Creator Hub',
+      body: scene.narration_text || undefined,
+      template: motionTemplate,
+      progress: 1,
+      stepIndex,
+      totalSteps,
+    });
+    // Hard sandbox: block 100% of external network requests inside headless capture
+    await page.route('**/*', (route) => route.abort());
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.screenshot({ path: cardPngPath, type: 'png' });
+  } finally {
+    await page.close?.().catch(() => undefined);
+  }
+
+  return {
+    path: cardPngPath,
+    kind: 'image',
+    durationSec: scene.duration_sec,
+    motionPreset: 'static_card',
+  };
 }
 
 async function finalizeBaseWithSubtitles(params: {
@@ -696,14 +802,18 @@ export async function executeRenderJob(
           if (!browser) {
             browser = await launchBrowser();
           }
-          const cardPath = path.join(workDir, `scene-${i}.png`);
-          await renderMotionCardPng(scene, manifest.title, cardPath, browser);
-          sceneInputs.push({
-            path: cardPath,
-            kind: 'image',
-            durationSec: scene.duration_sec,
-            motionPreset: 'static_card',
+          const cardScene = await renderMotionCardScene({
+            scene,
+            sceneKey: String(i),
+            stepIndex: i,
+            totalSteps: manifest.scenes.length,
+            manifestTitle: manifest.title,
+            motionTemplate: manifest.motionTemplate,
+            workDir,
+            browser,
+            execFn,
           });
+          sceneInputs.push(cardScene);
         } else if (scene.visual_type === 'user_clip') {
           const clipPath = await downloadSignedAssetWithDetectedExt(
             scene.downloadUrl!,
@@ -748,9 +858,8 @@ export async function executeRenderJob(
         if (!browser) {
           browser = await launchBrowser();
         }
-        const fallbackCardPath = path.join(workDir, 'scene-fallback.png');
-        await renderMotionCardPng(
-          {
+        const fallbackCard = await renderMotionCardScene({
+          scene: {
             id: 'fallback',
             scene_index: 0,
             duration_sec: 4,
@@ -760,16 +869,16 @@ export async function executeRenderJob(
             motion_preset: 'static_card',
             downloadUrl: null,
           },
-          manifest.title,
-          fallbackCardPath,
+          sceneKey: 'fallback',
+          stepIndex: 0,
+          totalSteps: 1,
+          manifestTitle: manifest.title,
+          motionTemplate: manifest.motionTemplate,
+          workDir,
           browser,
-        );
-        sceneInputs.push({
-          path: fallbackCardPath,
-          kind: 'image',
-          durationSec: 4,
-          motionPreset: 'static_card',
+          execFn,
         });
+        sceneInputs.push(fallbackCard);
       }
 
       let audioPath: string | null = null;
@@ -828,6 +937,7 @@ export async function executeRenderJob(
           imagePaths: sceneInputs.map((s) => s.path),
           durationsSec: sceneInputs.map((s) => s.durationSec),
           sceneInputs,
+          transitionPreset: manifest.transitionPreset,
           audioMode: manifest.audioMode,
           audioPath,
           assPath: null,

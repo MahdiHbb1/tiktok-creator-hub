@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 :root {
+  --font-jakarta: "Plus Jakarta Sans Variable";
+  --font-mono: "JetBrains Mono Variable";
   --surface-bg: #FAF9F6;
   --surface-outer: #EFECE6;
   --surface-card: #FFFFFF;

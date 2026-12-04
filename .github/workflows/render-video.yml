@@ -45,16 +45,28 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install FFmpeg and free Python TTS/STT tools
+      - name: Cache Python and Playwright binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/ms-playwright
+          key: render-tools-${{ runner.os }}-py311-v1
+          restore-keys: |
+            render-tools-${{ runner.os }}-py311-
+
+      - name: Ensure FFmpeg and install free Python TTS/STT tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          pip install --no-cache-dir edge-tts faster-whisper
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update
+            sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y ffmpeg
+          fi
+          pip install --prefer-binary edge-tts faster-whisper
 
       - name: Install Playwright Chromium for HTML motion cards
         run: |
           npm install --no-save playwright
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
 
       - name: Execute stateless render worker
         env:

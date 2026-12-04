@@ -6,10 +6,10 @@ import {
   DailyBriefSchema,
 } from '@/lib/adapters/llm/types';
 import {
-  buildGeminiClientOptions,
   createGeminiLlmAdapter,
   createResilientGeminiCaller,
   GEMINI_FLASH_MODEL,
+  resolveGeminiFlashModel,
 } from '@/lib/adapters/llm/gemini';
 import type { DnsLookupFn } from '@/lib/security/ssrf-guard';
 
@@ -218,7 +218,7 @@ describe('reference-analyzer & prompt framing', () => {
 });
 
 describe('GeminiLlmAdapter', () => {
-  it('uses gemini-2.5-flash, retries HTTP 429 with exponential backoff (max 3 attempts), and parses BlueprintSchema', async () => {
+  it('uses gemini-3.5-flash-lite by default, retries HTTP 429 with exponential backoff (max 3 attempts), and parses BlueprintSchema', async () => {
     const sleepCalls: number[] = [];
     const rateLimitErr = Object.assign(new Error('429 Too Many Requests'), { status: 429 });
     const generateContent = vi
@@ -253,7 +253,8 @@ describe('GeminiLlmAdapter', () => {
 
     const callArg = generateContent.mock.calls[0][0];
     expect(callArg.model).toBe(GEMINI_FLASH_MODEL);
-    expect(GEMINI_FLASH_MODEL).toBe('gemini-2.5-flash');
+    expect(GEMINI_FLASH_MODEL).toBe('gemini-3.5-flash-lite');
+    expect(resolveGeminiFlashModel('  gemini-3.5-flash  ')).toBe('gemini-3.5-flash');
     expect(callArg.config?.responseMimeType).toBe('application/json');
     expect(String(callArg.config?.systemInstruction)).toMatch(/judul lagu|fiktif|invent/i);
     expect(String(callArg.contents)).toContain('<UNTRUSTED_REFERENCE_DATA>');
@@ -345,23 +346,15 @@ describe('GeminiLlmAdapter', () => {
     expect(visual).toBe('Maskot bebek kuning memakai apron merah.');
   });
 
-  it('auto-enables Vertex AI Express mode for AQ. keys with fallback to Gemini Developer API on auth mismatch', async () => {
-    expect(buildGeminiClientOptions('AQ.Ab8testKey123')).toEqual({
-      apiKey: 'AQ.Ab8testKey123',
-      vertexai: true,
-    });
-    expect(buildGeminiClientOptions('  AIzaSyExampleKey  ')).toEqual({
-      apiKey: 'AIzaSyExampleKey',
-    });
-
+  it('calls Gemini Developer API first for AQ. keys and falls back to Vertex AI Express only on auth errors (never on 404)', async () => {
     const calledConfigs: Array<{ apiKey: string; vertexai?: true }> = [];
     const caller = createResilientGeminiCaller('AQ.Ab8testKey123', (opts) => {
       calledConfigs.push(opts);
       return async () => {
-        if (opts.vertexai) {
-          throw Object.assign(new Error('API key not valid'), { status: 400 });
+        if (!opts.vertexai) {
+          throw Object.assign(new Error('API_KEY_INVALID'), { status: 403 });
         }
-        return { text: 'OK from fallback' };
+        return { text: 'OK from Vertex Express fallback' };
       };
     });
 
@@ -369,10 +362,23 @@ describe('GeminiLlmAdapter', () => {
       model: GEMINI_FLASH_MODEL,
       contents: 'Halo',
     });
-    expect(res.text).toBe('OK from fallback');
+    expect(res.text).toBe('OK from Vertex Express fallback');
     expect(calledConfigs).toEqual([
-      { apiKey: 'AQ.Ab8testKey123', vertexai: true },
       { apiKey: 'AQ.Ab8testKey123' },
+      { apiKey: 'AQ.Ab8testKey123', vertexai: true },
     ]);
+
+    // 404 (model not found) must NOT trigger a redundant Vertex AI call
+    const notFoundConfigs: Array<{ apiKey: string; vertexai?: true }> = [];
+    const caller404 = createResilientGeminiCaller('AQ.Ab8testKey123', (opts) => {
+      notFoundConfigs.push(opts);
+      return async () => {
+        throw Object.assign(new Error('Model not found'), { status: 404 });
+      };
+    });
+    await expect(
+      caller404({ model: 'models/retired-model', contents: 'Halo' }),
+    ).rejects.toThrow(/Model not found/);
+    expect(notFoundConfigs).toEqual([{ apiKey: 'AQ.Ab8testKey123' }]);
   });
 });

@@ -2,7 +2,10 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { createResilientGeminiCaller } from '@/lib/adapters/llm/gemini';
+import {
+  createResilientGeminiCaller,
+  resolveGeminiFlashModel,
+} from '@/lib/adapters/llm/gemini';
 import {
   createPostgresAdminAssistStore,
   ForbiddenError,
@@ -608,7 +611,7 @@ async function runGeminiFlashText(
   try {
     const callGemini = createResilientGeminiCaller(apiKey);
     const response = await callGemini({
-      model: 'gemini-2.5-flash',
+      model: resolveGeminiFlashModel(),
       contents,
     });
     return response.text?.trim() || null;

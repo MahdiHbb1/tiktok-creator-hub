@@ -19,7 +19,19 @@ import {
   SOUND_NOTE_ANTI_HALLUCINATION_RULE,
 } from '@/lib/prompt/prompts-catalog';
 
-export const GEMINI_FLASH_MODEL = 'gemini-2.5-flash' as const;
+export const GEMINI_FLASH_MODEL = 'gemini-3.5-flash-lite' as const;
+
+export function resolveGeminiFlashModel(override?: string): string {
+  const fromArg = override?.trim();
+  if (fromArg) {
+    return fromArg;
+  }
+  const fromEnv = process.env.GEMINI_MODEL?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return GEMINI_FLASH_MODEL;
+}
 
 const MAX_GEMINI_ATTEMPTS = 3;
 const DEFAULT_BASE_DELAY_MS = 1000;
@@ -267,21 +279,9 @@ export interface GeminiClientInitOptions {
   vertexai?: true;
 }
 
-/**
- * Selects Vertex AI Express Mode (`vertexai: true`) automatically for `AQ.` keys
- * and standard Gemini Developer API options for `AIza...` keys.
- */
-export function buildGeminiClientOptions(apiKey: string): GeminiClientInitOptions {
-  const trimmed = apiKey.trim();
-  if (trimmed.startsWith('AQ.')) {
-    return { apiKey: trimmed, vertexai: true };
-  }
-  return { apiKey: trimmed };
-}
-
-function isAuthOrEndpointMismatchError(err: unknown): boolean {
+function isAuthMismatchError(err: unknown): boolean {
   const status = readNumericStatus(err);
-  if (status === 400 || status === 401 || status === 403 || status === 404) {
+  if (status === 401 || status === 403) {
     return true;
   }
   if (err instanceof Error) {
@@ -293,8 +293,9 @@ function isAuthOrEndpointMismatchError(err: unknown): boolean {
 }
 
 /**
- * Builds a Gemini `generateContent` caller that supports both standard AI Studio keys
- * and Vertex AI Express (`AQ.`) keys, falling back once on endpoint/auth mismatch.
+ * Builds a Gemini `generateContent` caller that routes through the native Gemini Developer API
+ * (`generativelanguage.googleapis.com`) first for both `AIza...` and Google AI Studio `AQ.` keys,
+ * falling back to Vertex AI Express (`vertexai: true`) only if an `AQ.` key fails auth.
  */
 export function createResilientGeminiCaller(
   apiKey: string,
@@ -302,7 +303,8 @@ export function createResilientGeminiCaller(
     opts: GeminiClientInitOptions,
   ) => (params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult>,
 ): (params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult> {
-  const primaryOpts = buildGeminiClientOptions(apiKey);
+  const trimmedKey = apiKey.trim();
+  const isAqKey = trimmedKey.startsWith('AQ.');
   const makeCaller =
     clientFactory ??
     ((opts: GeminiClientInitOptions) => {
@@ -311,25 +313,25 @@ export function createResilientGeminiCaller(
         ai.models.generateContent(params);
     });
 
-  const primaryCall = makeCaller(primaryOpts);
-  let fallbackCall:
+  const primaryCall = makeCaller({ apiKey: trimmedKey });
+  let vertexFallbackCall:
     | ((params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult>)
     | null = null;
-  let preferFallback = false;
+  let preferVertexFallback = false;
 
   return async (params: GeminiGenerateContentParams) => {
-    if (preferFallback && fallbackCall) {
-      return fallbackCall(params);
+    if (preferVertexFallback && vertexFallbackCall) {
+      return vertexFallbackCall(params);
     }
     try {
       return await primaryCall(params);
     } catch (err) {
-      if (primaryOpts.vertexai && isAuthOrEndpointMismatchError(err)) {
-        if (!fallbackCall) {
-          fallbackCall = makeCaller({ apiKey: primaryOpts.apiKey });
+      if (isAqKey && isAuthMismatchError(err)) {
+        if (!vertexFallbackCall) {
+          vertexFallbackCall = makeCaller({ apiKey: trimmedKey, vertexai: true });
         }
-        const res = await fallbackCall(params);
-        preferFallback = true;
+        const res = await vertexFallbackCall(params);
+        preferVertexFallback = true;
         return res;
       }
       throw err;
@@ -360,7 +362,7 @@ export function createGeminiLlmAdapter(
     return withRateLimitRetry(
       () =>
         runGenerateContent({
-          model: GEMINI_FLASH_MODEL,
+          model: resolveGeminiFlashModel(),
           ...params,
         }),
       sleepFn,

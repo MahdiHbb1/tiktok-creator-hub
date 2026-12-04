@@ -92,4 +92,29 @@ describe('motion-card-html', () => {
     expect(stepHtml).toContain('Siapkan bahan');
     expect(stepHtml).toContain('Sajikan hangat');
   });
+
+  it('uses real-time --dur fast entrance timing, highlights kinetic_hook punchline, and splits sentence-based steps', () => {
+    const hookHtml = renderSafeMotionCardHtml({
+      headline: 'Fokus kerja buyar gara-gara suara luar?',
+      template: 'kinetic_hook',
+      progress: 0.25,
+      durationSec: 5.5,
+      stepIndex: 0,
+      totalSteps: 4,
+    });
+    expect(hookHtml).toContain('--dur: 5.5');
+    expect(hookHtml).toContain('kw-accent');
+    expect(hookHtml).toContain('#FAF9F6');
+    // No generic translucent dark SaaS glass card box
+    expect(hookHtml).not.toContain('rgba(250, 249, 246, 0.06)');
+
+    const sentenceStepHtml = renderSafeMotionCardHtml({
+      headline: 'Kenapa Wajib Coba',
+      body: 'Redam bising sekitar. Baterai tahan seharian. Harga promo akhir tahun.',
+      template: 'step_list_reveal',
+      progress: 1,
+      durationSec: 4,
+    });
+    expect((sentenceStepHtml.match(/class="step-item"/g) ?? []).length).toBe(3);
+  });
 });

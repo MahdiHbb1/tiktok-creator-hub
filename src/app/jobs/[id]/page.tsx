@@ -265,9 +265,17 @@ export default function JobStudioPage() {
       }
       setSuccessMsg('Naskah disetujui. Lanjut ke tahap berikutnya.');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal menyetujui naskah.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Gagal menyetujui naskah.';
+      if (
+        msg.includes('status job saat ini adalah') ||
+        msg.includes('Status job sudah berubah')
+      ) {
+        setSuccessMsg('Proyek sudah melanjut ke tahap berikutnya. Memuat tampilan terbaru...');
+        void loadJobBundle({ silent: true });
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setSubmittingGate1(false);
     }
@@ -346,9 +354,17 @@ export default function JobStudioPage() {
       setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
       setSuccessMsg('Antrean render video 9:16 telah dikirim ke worker.');
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memulai proses render video.',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Gagal memulai proses render video.';
+      if (
+        msg.includes('sedang berjalan') ||
+        msg.includes('Status job berubah')
+      ) {
+        setSuccessMsg('Proses render sudah berjalan. Memuat status terbaru...');
+        void loadJobBundle({ silent: true });
+      } else {
+        setErrorMsg(msg);
+      }
     } finally {
       setStartingRender(false);
     }

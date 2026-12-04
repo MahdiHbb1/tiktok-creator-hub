@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { buildTikTokAssSubtitle } from '@/lib/media/ass-subtitle';
+import {
+  buildTikTokAssSubtitle,
+  chunkPlainTextIntoTimedSegments,
+  chunkWordTimingsForTikTok,
+} from '@/lib/media/ass-subtitle';
 
 describe('ass-subtitle', () => {
   it('emits PlayResX 1080 PlayResY 1920 karaoke tags and strips ASS override braces from untrusted text', () => {
@@ -114,5 +118,81 @@ describe('ass-subtitle', () => {
     ]);
 
     expect(ass).toContain('{\\k30}kopi {\\k90}mantap');
+  });
+
+  it('enforces anti-clipping WrapStyle 0, >=100px horizontal margins, and compact font size on 1080x1920', () => {
+    const ass = buildTikTokAssSubtitle([
+      {
+        segment_index: 0,
+        start_ms: 0,
+        end_ms: 2000,
+        text: 'Susah fokus gara-gara sekitar berisik?',
+        words_json: [],
+      },
+    ]);
+
+    expect(ass).toContain('WrapStyle: 0');
+    expect(ass).not.toContain('WrapStyle: 2');
+
+    const styleLine = ass.split('\n').find((l) => l.startsWith('Style:'));
+    expect(styleLine).toBeDefined();
+    const fields = styleLine!.split(',');
+    const fontSize = Number(fields[2]);
+    const marginL = Number(fields[19]);
+    const marginR = Number(fields[20]);
+    const marginV = Number(fields[21]);
+
+    expect(fontSize).toBeLessThanOrEqual(58);
+    expect(fontSize).toBeGreaterThanOrEqual(48);
+    expect(marginL).toBeGreaterThanOrEqual(100);
+    expect(marginR).toBeGreaterThanOrEqual(100);
+    expect(marginV).toBeGreaterThanOrEqual(360);
+  });
+
+  it('chunks word timings into short CapCut-style 2-3 word lines and breaks on punctuation or char budget', () => {
+    const words = [
+      { word: 'Susah', start_ms: 0, end_ms: 300 },
+      { word: 'fokus', start_ms: 300, end_ms: 600 },
+      { word: 'gara-gara', start_ms: 600, end_ms: 1000 },
+      { word: 'sekitar', start_ms: 1000, end_ms: 1400 },
+      { word: 'berisik?', start_ms: 1400, end_ms: 1800 },
+      { word: 'Coba', start_ms: 1900, end_ms: 2200 },
+      { word: 'Airboom', start_ms: 2200, end_ms: 2600 },
+      { word: 'Pro.', start_ms: 2600, end_ms: 3000 },
+    ];
+
+    const segments = chunkWordTimingsForTikTok(words);
+    expect(segments.map((s) => s.text)).toEqual([
+      'Susah fokus gara-gara',
+      'sekitar berisik?',
+      'Coba Airboom Pro.',
+    ]);
+    expect(segments[0]).toMatchObject({
+      segment_index: 0,
+      start_ms: 0,
+      end_ms: 1000,
+    });
+    expect(segments[1]).toMatchObject({
+      segment_index: 1,
+      start_ms: 1000,
+      end_ms: 1800,
+    });
+    expect(segments[2]).toMatchObject({
+      segment_index: 2,
+      start_ms: 1900,
+      end_ms: 3000,
+    });
+
+    const plainSegments = chunkPlainTextIntoTimedSegments(
+      'Suara luar diredam bersih, bikin kerja makin tenang.',
+      1000,
+      5000,
+    );
+    expect(plainSegments.length).toBeGreaterThanOrEqual(3);
+    expect(plainSegments[0].start_ms).toBe(1000);
+    expect(plainSegments[plainSegments.length - 1].end_ms).toBe(5000);
+    for (const seg of plainSegments) {
+      expect(seg.text.split(/\s+/).length).toBeLessThanOrEqual(3);
+    }
   });
 });

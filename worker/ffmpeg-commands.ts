@@ -63,6 +63,42 @@ export interface SubtitleOnlyOpts {
   outputPath: string;
 }
 
+export interface SyncedAudioTrackInput {
+  path: string | null;
+  slotDurationSec: number;
+}
+
+/**
+ * Computes the safe FFmpeg `xfade` transition duration for a sequence of scene durations,
+ * returning `0` when transitions are disabled (`cut` or fewer than 2 scenes).
+ */
+export function computeSafeTransitionDuration(
+  durationsSec: number[],
+  transitionPreset?: SceneTransitionPreset,
+  transitionDurationSec?: number,
+): number {
+  const requested = transitionPreset ?? 'cut';
+  const useXfade =
+    durationsSec.length >= 2 &&
+    requested !== 'cut' &&
+    (SCENE_TRANSITION_PRESETS as readonly string[]).includes(requested);
+  if (!useXfade) {
+    return 0;
+  }
+
+  const rawTransitionDur =
+    typeof transitionDurationSec === 'number' &&
+    Number.isFinite(transitionDurationSec) &&
+    transitionDurationSec > 0
+      ? transitionDurationSec
+      : 0.4;
+
+  const minSceneDuration = Math.min(...durationsSec);
+  return Number(
+    Math.min(rawTransitionDur, Math.max(0.15, minSceneDuration * 0.4)).toFixed(3),
+  );
+}
+
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const DEFAULT_FPS = 30;
@@ -196,7 +232,7 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
       }
       if (scene.blurBackdrop) {
         filterSteps.push(
-          `[${i}:v]split[bg${i}][fg${i}];[bg${i}]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},boxblur=20:5[blurred${i}];[fg${i}]scale=${WIDTH}:-2:force_original_aspect_ratio=decrease[scaled${i}];[blurred${i}][scaled${i}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=${fps},format=yuv420p[v${i}]`,
+          `[${i}:v]split[bg${i}][fg${i}];[bg${i}]scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=increase,crop=${WIDTH}:${HEIGHT},boxblur=24:6,eq=brightness=-0.14:saturation=0.9[blurred${i}];[fg${i}]scale=1000:1240:force_original_aspect_ratio=decrease[scaled${i}];[blurred${i}][scaled${i}]overlay=(W-w)/2:(H-h-180)/2,setsar=1,fps=${fps},format=yuv420p[v${i}]`,
         );
       } else {
         const frames = Math.max(15, Math.round(scene.durationSec * fps));
@@ -223,22 +259,12 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
   }
 
   const requestedTransition = opts.transitionPreset ?? 'cut';
-  const useXfade =
-    scenes.length >= 2 &&
-    requestedTransition !== 'cut' &&
-    (SCENE_TRANSITION_PRESETS as readonly string[]).includes(requestedTransition);
-
-  const rawTransitionDur =
-    typeof opts.transitionDurationSec === 'number' &&
-    Number.isFinite(opts.transitionDurationSec) &&
-    opts.transitionDurationSec > 0
-      ? opts.transitionDurationSec
-      : 0.4;
-
-  const minSceneDuration = Math.min(...scenes.map((s) => s.durationSec));
-  const safeTransitionDur = Number(
-    Math.min(rawTransitionDur, Math.max(0.15, minSceneDuration * 0.4)).toFixed(3),
+  const safeTransitionDur = computeSafeTransitionDuration(
+    scenes.map((s) => s.durationSec),
+    requestedTransition,
+    opts.transitionDurationSec,
   );
+  const useXfade = safeTransitionDur > 0;
 
   const videoConcatOut = safeAssPath ? '[vcat]' : '[vout]';
   if (useXfade) {
@@ -578,6 +604,73 @@ export function buildVlogAutoTrimArgs(opts: VlogRenderOpts): string[] {
     safeOutput,
   );
 
+  return args;
+}
+
+/**
+ * Builds shell-safe `ffmpeg` args to pad/trim per-scene voiceover clips (or insert
+ * silence slots when a scene has no audio) to exact visual slot durations, concatenate
+ * them seamlessly, and normalize output loudness to -14 LUFS for TikTok.
+ */
+export function buildConcatAudioTracksArgs(
+  tracks: SyncedAudioTrackInput[],
+  outputPath: string,
+): string[] {
+  if (tracks.length === 0) {
+    throw new Error('At least one audio track slot is required');
+  }
+  const safeOutput = assertSafeFilePath(outputPath, 'output');
+  const audioFormat =
+    'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
+
+  const args: string[] = ['-y'];
+  const filterSteps: string[] = [];
+  const labels: string[] = [];
+  let nextInputIdx = 0;
+
+  for (let i = 0; i < tracks.length; i++) {
+    const slotDur = assertPositiveDuration(
+      tracks[i].slotDurationSec,
+      `audioSlot[${i}]`,
+    );
+    const trackPath = tracks[i].path
+      ? assertSafeFilePath(tracks[i].path!, `audioTrack[${i}]`)
+      : null;
+
+    if (trackPath) {
+      const idx = nextInputIdx++;
+      args.push('-i', trackPath);
+      filterSteps.push(
+        `[${idx}:a]apad,atrim=start=0:end=${slotDur},asetpts=PTS-STARTPTS,${audioFormat}[a${i}]`,
+      );
+    } else {
+      filterSteps.push(
+        `anullsrc=channel_layout=stereo:sample_rate=44100,atrim=start=0:end=${slotDur},asetpts=PTS-STARTPTS,${audioFormat}[a${i}]`,
+      );
+    }
+    labels.push(`[a${i}]`);
+  }
+
+  if (labels.length === 1) {
+    filterSteps.push(`${labels[0]}loudnorm=I=-14:TP=-1.5:LRA=11[aout]`);
+  } else {
+    filterSteps.push(
+      `${labels.join('')}concat=n=${labels.length}:v=0:a=1[acat]`,
+    );
+    filterSteps.push('[acat]loudnorm=I=-14:TP=-1.5:LRA=11[aout]');
+  }
+
+  args.push(
+    '-filter_complex',
+    filterSteps.join(';'),
+    '-map',
+    '[aout]',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '128k',
+    safeOutput,
+  );
   return args;
 }
 

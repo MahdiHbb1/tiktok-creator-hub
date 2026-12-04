@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
   buildTikTokAssSubtitle,
+  chunkPlainTextIntoTimedSegments,
+  chunkWordTimingsForTikTok,
   type SubtitleSegment,
 } from '../src/lib/media/ass-subtitle';
 import {
@@ -26,13 +28,16 @@ import type {
 } from '../src/lib/media/render-dispatch';
 import { signHmac } from '../src/lib/security/crypto';
 import {
+  buildConcatAudioTracksArgs,
   buildFrameSequenceToMp4Args,
   buildProductPromoArgs,
   buildSilenceDetectArgs,
   buildSubtitleOnlyArgs,
   buildVlogAutoTrimArgs,
   computeKeepSegmentsFromSilence,
+  computeSafeTransitionDuration,
   type ProductSceneInput,
+  type SyncedAudioTrackInput,
 } from './ffmpeg-commands';
 import {
   synthesizeWithEdgeTts,
@@ -445,41 +450,28 @@ async function runFasterWhisperSubtitles(
 
 function groupWordTimingsIntoSegments(
   words: WordTiming[],
-  maxWordsPerSegment = 5,
+  opts?: { maxWords?: number; maxChars?: number; startIndex?: number },
 ): SubtitleSegment[] {
-  if (words.length === 0) {
-    return [];
-  }
-  const segments: SubtitleSegment[] = [];
-  for (let i = 0; i < words.length; i += maxWordsPerSegment) {
-    const chunk = words.slice(i, i + maxWordsPerSegment);
-    segments.push({
-      segment_index: segments.length,
-      start_ms: chunk[0].start_ms,
-      end_ms: Math.max(chunk[0].start_ms + 50, chunk[chunk.length - 1].end_ms),
-      text: chunk.map((w) => w.word).join(' '),
-      words_json: chunk,
-    });
-  }
-  return segments;
+  return chunkWordTimingsForTikTok(words, opts);
 }
 
 function buildFallbackSceneSubtitles(
   scenes: SignedManifestScene[],
+  slotDurationsSec?: number[],
 ): SubtitleSegment[] {
   const segments: SubtitleSegment[] = [];
   let cursorMs = 0;
-  for (const scene of scenes) {
-    const durationMs = Math.max(500, Math.round(scene.duration_sec * 1000));
+  for (let i = 0; i < scenes.length; i++) {
+    const scene = scenes[i];
+    const slotSec = slotDurationsSec?.[i] ?? scene.duration_sec;
+    const durationMs = Math.max(500, Math.round(slotSec * 1000));
     const text = (scene.narration_text || scene.on_screen_text || '').trim();
     if (text) {
-      segments.push({
-        segment_index: segments.length,
-        start_ms: cursorMs,
-        end_ms: cursorMs + durationMs,
-        text,
-        words_json: [],
-      });
+      segments.push(
+        ...chunkPlainTextIntoTimedSegments(text, cursorMs, cursorMs + durationMs, {
+          startIndex: segments.length,
+        }),
+      );
     }
     cursorMs += durationMs;
   }
@@ -488,6 +480,7 @@ function buildFallbackSceneSubtitles(
 
 async function renderMotionCardScene(params: {
   scene: SignedManifestScene;
+  durationSec?: number;
   sceneKey: string;
   stepIndex: number;
   totalSteps: number;
@@ -499,6 +492,7 @@ async function renderMotionCardScene(params: {
 }): Promise<ProductSceneInput> {
   const {
     scene,
+    durationSec,
     sceneKey,
     stepIndex,
     totalSteps,
@@ -508,6 +502,25 @@ async function renderMotionCardScene(params: {
     browser,
     execFn,
   } = params;
+
+  const effectiveDurationSec =
+    typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+      ? durationSec
+      : scene.duration_sec;
+
+  // Avoid duplicating spoken subtitles inside the motion card body unless rendering a structured checklist.
+  const cardBody =
+    motionTemplate === 'step_list_reveal'
+      ? scene.narration_text || undefined
+      : undefined;
+  const headlineText = scene.on_screen_text || manifestTitle || 'TikTok Creator Hub';
+  const promoBadgeText =
+    motionTemplate === 'promo_price_drop' &&
+    manifestTitle &&
+    manifestTitle.trim().length > 0 &&
+    manifestTitle.trim().toLowerCase() !== headlineText.trim().toLowerCase()
+      ? manifestTitle.trim().slice(0, 32)
+      : undefined;
 
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   const canAnimate = typeof page.evaluate === 'function';
@@ -519,17 +532,19 @@ async function renderMotionCardScene(params: {
 
     const safeDur = Math.max(
       1,
-      Math.min(12, Number.isFinite(scene.duration_sec) ? scene.duration_sec : 3),
+      Math.min(12, Number.isFinite(effectiveDurationSec) ? effectiveDurationSec : 3),
     );
     const effectiveFps = Math.max(10, Math.min(15, Math.floor(90 / safeDur)));
     const totalFrames = Math.max(12, Math.round(safeDur * effectiveFps));
 
     try {
       const html = renderSafeMotionCardHtml({
-        headline: scene.on_screen_text || manifestTitle || 'TikTok Creator Hub',
-        body: scene.narration_text || undefined,
+        headline: headlineText,
+        body: cardBody,
+        badgeText: promoBadgeText,
         template: motionTemplate,
         progress: 0,
+        durationSec: safeDur,
         stepIndex,
         totalSteps,
       });
@@ -570,7 +585,7 @@ async function renderMotionCardScene(params: {
     return {
       path: cardMp4Path,
       kind: 'video',
-      durationSec: scene.duration_sec,
+      durationSec: effectiveDurationSec,
       motionPreset: 'static_card',
       hasAudio: false,
     };
@@ -579,10 +594,12 @@ async function renderMotionCardScene(params: {
   const cardPngPath = path.join(workDir, `scene-${sceneKey}.png`);
   try {
     const html = renderSafeMotionCardHtml({
-      headline: scene.on_screen_text || manifestTitle || 'TikTok Creator Hub',
-      body: scene.narration_text || undefined,
+      headline: headlineText,
+      body: cardBody,
+      badgeText: promoBadgeText,
       template: motionTemplate,
       progress: 1,
+      durationSec: effectiveDurationSec,
       stepIndex,
       totalSteps,
     });
@@ -597,7 +614,7 @@ async function renderMotionCardScene(params: {
   return {
     path: cardPngPath,
     kind: 'image',
-    durationSec: scene.duration_sec,
+    durationSec: effectiveDurationSec,
     motionPreset: 'static_card',
   };
 }
@@ -791,10 +808,175 @@ export async function executeRenderJob(
         execFn,
       });
     } else {
+      let audioPath: string | null = null;
+      let syncedVisualDurationsSec: number[] | null = null;
+      let syncedSlotDurationsSec: number[] | null = null;
+
+      // Synthesize per-scene edge_tts BEFORE rendering scenes so motion cards, xfade offsets,
+      // and karaoke subtitles lock to exact spoken scene durations with zero timeline drift.
+      if (manifest.audioMode === 'edge_tts') {
+        const hasSceneNarrations =
+          manifest.scenes.length > 0 &&
+          manifest.scenes.some((s) => s.narration_text.trim().length > 0);
+
+        if (hasSceneNarrations) {
+          const perSceneTracks: Array<{
+            path: string | null;
+            slotDurationSec: number;
+            wordTimings: WordTiming[];
+          }> = [];
+          let anySceneTtsSucceeded = false;
+
+          for (let i = 0; i < manifest.scenes.length; i++) {
+            const scene = manifest.scenes[i];
+            const sceneText = scene.narration_text.trim();
+            const fallbackDur = Math.max(
+              1.8,
+              Number(
+                (Number.isFinite(scene.duration_sec) && scene.duration_sec > 0
+                  ? scene.duration_sec
+                  : 3
+                ).toFixed(2),
+              ),
+            );
+
+            if (!sceneText) {
+              perSceneTracks.push({
+                path: null,
+                slotDurationSec: fallbackDur,
+                wordTimings: [],
+              });
+              continue;
+            }
+
+            const sceneTtsDir = path.join(workDir, `tts-scene-${i}`);
+            mkdirSync(sceneTtsDir, { recursive: true });
+            const ttsRes = await synthesizeTts(
+              sceneText,
+              manifest.voiceId,
+              sceneTtsDir,
+              { execFileFn: execFn },
+            );
+            if ('audioPath' in ttsRes) {
+              anySceneTtsSucceeded = true;
+              const audioMeta = await probeVideoMeta(ttsRes.audioPath, execFn);
+              const maxWordSec =
+                ttsRes.wordTimings.length > 0
+                  ? Math.max(...ttsRes.wordTimings.map((w) => w.end_ms)) / 1000
+                  : 0;
+              const spokenSec =
+                audioMeta.durationSec > 0
+                  ? audioMeta.durationSec
+                  : maxWordSec > 0
+                    ? maxWordSec
+                    : fallbackDur;
+              const breathPad = i < manifest.scenes.length - 1 ? 0.3 : 0.25;
+              const slotDurationSec = Math.max(
+                1.8,
+                Number((spokenSec + breathPad).toFixed(2)),
+              );
+              perSceneTracks.push({
+                path: ttsRes.audioPath,
+                slotDurationSec,
+                wordTimings: ttsRes.wordTimings,
+              });
+            } else {
+              perSceneTracks.push({
+                path: null,
+                slotDurationSec: fallbackDur,
+                wordTimings: [],
+              });
+            }
+          }
+
+          if (anySceneTtsSucceeded) {
+            const slotDurs = perSceneTracks.map((t) => t.slotDurationSec);
+            const xfadeDur = computeSafeTransitionDuration(
+              slotDurs,
+              manifest.transitionPreset,
+            );
+            syncedSlotDurationsSec = slotDurs;
+            syncedVisualDurationsSec = slotDurs.map((slotDur, idx) =>
+              Number(
+                (
+                  slotDur + (idx < slotDurs.length - 1 ? xfadeDur : 0)
+                ).toFixed(2),
+              ),
+            );
+
+            const syncedAudioPath = path.join(workDir, 'voiceover-synced.m4a');
+            const concatInputs: SyncedAudioTrackInput[] = perSceneTracks.map(
+              (t) => ({
+                path: t.path,
+                slotDurationSec: t.slotDurationSec,
+              }),
+            );
+            await execFn(
+              'ffmpeg',
+              buildConcatAudioTracksArgs(concatInputs, syncedAudioPath),
+              { shell: false },
+            );
+            audioPath = syncedAudioPath;
+
+            if (finalSubtitles.length === 0) {
+              const syncedSubs: SubtitleSegment[] = [];
+              let cursorMs = 0;
+              for (let i = 0; i < manifest.scenes.length; i++) {
+                const track = perSceneTracks[i];
+                const slotMs = Math.round(track.slotDurationSec * 1000);
+                if (track.wordTimings.length > 0) {
+                  const shiftedWords: WordTiming[] = track.wordTimings.map((w) => ({
+                    word: w.word,
+                    start_ms: cursorMs + w.start_ms,
+                    end_ms: cursorMs + w.end_ms,
+                  }));
+                  syncedSubs.push(
+                    ...groupWordTimingsIntoSegments(shiftedWords, {
+                      startIndex: syncedSubs.length,
+                    }),
+                  );
+                } else {
+                  const sceneText = manifest.scenes[i].narration_text.trim();
+                  if (sceneText) {
+                    syncedSubs.push(
+                      ...chunkPlainTextIntoTimedSegments(
+                        sceneText,
+                        cursorMs,
+                        cursorMs + Math.max(400, slotMs - 200),
+                        { startIndex: syncedSubs.length },
+                      ),
+                    );
+                  }
+                }
+                cursorMs += slotMs;
+              }
+              if (syncedSubs.length > 0) {
+                finalSubtitles = syncedSubs;
+              }
+            }
+          }
+        } else if (manifest.voiceoverScript?.trim()) {
+          const ttsResult = await synthesizeTts(
+            manifest.voiceoverScript.trim(),
+            manifest.voiceId,
+            workDir,
+            { execFileFn: execFn },
+          );
+          if ('audioPath' in ttsResult) {
+            audioPath = ttsResult.audioPath;
+            if (finalSubtitles.length === 0 && ttsResult.wordTimings.length > 0) {
+              finalSubtitles = groupWordTimingsIntoSegments(ttsResult.wordTimings);
+            }
+          }
+        }
+      }
+
       const sceneInputs: ProductSceneInput[] = [];
 
       for (let i = 0; i < manifest.scenes.length; i++) {
         const scene = manifest.scenes[i];
+        const effectiveDurationSec =
+          syncedVisualDurationsSec?.[i] ?? scene.duration_sec;
         const needsMotionCard =
           scene.visual_type === 'html_motion_card' || !scene.downloadUrl;
 
@@ -804,6 +986,7 @@ export async function executeRenderJob(
           }
           const cardScene = await renderMotionCardScene({
             scene,
+            durationSec: effectiveDurationSec,
             sceneKey: String(i),
             stepIndex: i,
             totalSteps: manifest.scenes.length,
@@ -826,7 +1009,7 @@ export async function executeRenderJob(
           sceneInputs.push({
             path: clipPath,
             kind: 'video',
-            durationSec: scene.duration_sec,
+            durationSec: effectiveDurationSec,
             motionPreset: scene.motion_preset,
             hasAudio: clipMeta.hasAudio,
           });
@@ -839,17 +1022,18 @@ export async function executeRenderJob(
             { fallbackExt: 'jpg' },
           );
           const imgMeta = await probeVideoMeta(imgPath, execFn);
-          const isNonVerticalSquare =
+          // Frame ANY non-vertical image (4:5, 1:1, 4:3, 16:9) inside a blurred studio backdrop
+          // so product packaging and text specs are never side-cropped on 9:16 TikTok screens.
+          const isNonVertical =
             imgMeta.width > 0 &&
             imgMeta.height > 0 &&
-            imgMeta.width / imgMeta.height > 0.75;
+            imgMeta.width / imgMeta.height > 0.65;
           sceneInputs.push({
             path: imgPath,
             kind: 'image',
-            durationSec: scene.duration_sec,
+            durationSec: effectiveDurationSec,
             motionPreset: scene.motion_preset,
-            blurBackdrop:
-              scene.visual_type === 'ai_image' && isNonVerticalSquare,
+            blurBackdrop: isNonVertical,
           });
         }
       }
@@ -881,27 +1065,7 @@ export async function executeRenderJob(
         sceneInputs.push(fallbackCard);
       }
 
-      let audioPath: string | null = null;
-      if (manifest.audioMode === 'edge_tts') {
-        const narrationText =
-          manifest.voiceoverScript?.trim() ||
-          manifest.scenes
-            .map((s) => s.narration_text.trim())
-            .filter(Boolean)
-            .join(' ');
-        const ttsResult = await synthesizeTts(
-          narrationText,
-          manifest.voiceId,
-          workDir,
-          { execFileFn: execFn },
-        );
-        if ('audioPath' in ttsResult) {
-          audioPath = ttsResult.audioPath;
-          if (finalSubtitles.length === 0 && ttsResult.wordTimings.length > 0) {
-            finalSubtitles = groupWordTimingsIntoSegments(ttsResult.wordTimings);
-          }
-        }
-      } else if (manifest.audioMode === 'creator_voice_note') {
+      if (manifest.audioMode === 'creator_voice_note') {
         const voiceInput = manifest.inputs.find(
           (i) => i.input_type === 'voice_note_audio',
         );
@@ -927,7 +1091,10 @@ export async function executeRenderJob(
       }
 
       if (finalSubtitles.length === 0) {
-        finalSubtitles = buildFallbackSceneSubtitles(manifest.scenes);
+        finalSubtitles = buildFallbackSceneSubtitles(
+          manifest.scenes,
+          syncedSlotDurationsSec ?? undefined,
+        );
       }
       finalSubtitles = sanitizeSubtitleSegments(finalSubtitles);
 

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import {
+  buildConcatAudioTracksArgs,
   buildFrameSequenceToMp4Args,
   buildProductPromoArgs,
   buildVlogAutoTrimArgs,
@@ -79,7 +80,9 @@ describe('ffmpeg-commands', () => {
     expect(args).toContain('-loop');
     expect(args).toContain('-t');
     expect(args.join(' ')).toContain('boxblur');
-    expect(args.join(' ')).toContain('overlay=');
+    expect(args.join(' ')).toContain('eq=brightness=');
+    expect(args.join(' ')).toContain('scale=1000:1240:force_original_aspect_ratio=decrease');
+    expect(args.join(' ')).toContain('overlay=(W-w)/2:(H-h-180)/2');
     expect(args.join(' ')).not.toContain('anullsrc');
 
     expect(() =>
@@ -88,6 +91,34 @@ describe('ffmpeg-commands', () => {
         assPath: '/tmp/sub.ass',
         outputPath: '/tmp/out.mp4',
       }),
+    ).toThrow(/Invalid/i);
+  });
+
+  it('builds shell-safe per-scene audio concatenation args with slot padding, silence slots, aformat, and loudnorm', () => {
+    const args = buildConcatAudioTracksArgs(
+      [
+        { path: '/tmp/tts-0.mp3', slotDurationSec: 2.5 },
+        { path: null, slotDurationSec: 2.0 },
+        { path: '/tmp/tts-2.mp3', slotDurationSec: 3.35 },
+      ],
+      '/tmp/voiceover-synced.m4a',
+    );
+    expect(args).toContain('/tmp/tts-0.mp3');
+    expect(args).toContain('/tmp/tts-2.mp3');
+    expect(args[args.length - 1]).toBe('/tmp/voiceover-synced.m4a');
+
+    const fc = args[args.indexOf('-filter_complex') + 1];
+    expect(fc).toContain('[0:a]apad,atrim=start=0:end=2.5');
+    expect(fc).toContain('anullsrc=channel_layout=stereo:sample_rate=44100,atrim=start=0:end=2');
+    expect(fc).toContain('[1:a]apad,atrim=start=0:end=3.35');
+    expect(fc).toContain('concat=n=3:v=0:a=1');
+    expect(fc).toContain('loudnorm=I=-14:TP=-1.5:LRA=11');
+
+    expect(() =>
+      buildConcatAudioTracksArgs(
+        [{ path: '/tmp/bad\nfile.mp3', slotDurationSec: 2 }],
+        '/tmp/out.m4a',
+      ),
     ).toThrow(/Invalid/i);
   });
 
@@ -852,5 +883,207 @@ describe('worker/render sandbox & least-privilege execution', () => {
     expect(stitchCall).toBeDefined();
     const fc = stitchCall![stitchCall!.indexOf('-filter_complex') + 1];
     expect(fc).toContain('xfade=transition=slideleft');
+  });
+
+  it('prevents side-cropping on non-vertical locked_product_photo and locks per-scene edge_tts audio, xfade offsets, and short-chunk subtitles to exact scene boundaries', async () => {
+    const secret = 'r'.repeat(32);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const manifest = {
+      jobId: '55555555-5555-4555-8555-555555555599',
+      renderRunId: '77777777-7777-4777-8777-777777777799',
+      creatorId: '11111111-1111-4111-8111-111111111111',
+      mode: 'product_promo' as const,
+      audioMode: 'edge_tts' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Promo Airboom Pro',
+      hookText: 'Fokus kerja buyar?',
+      voiceoverScript: 'Naskah lama yang tidak dipakai saat per-scene tersedia.',
+      isAigc: false,
+      uploadPath: 'c1/j99/final.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: 'c1/j99/base.mp4',
+      baseUploadUrl: 'https://storage.test/upload/base.mp4',
+      baseVideoDownloadUrl: null,
+      transitionPreset: 'fade' as const,
+      motionTemplate: 'kinetic_hook' as const,
+      scenes: [
+        {
+          id: 'sc-0',
+          scene_index: 0,
+          duration_sec: 5,
+          narration_text: 'Susah fokus gara-gara sekitar berisik?',
+          on_screen_text: 'Fokus kerja buyar?',
+          visual_type: 'html_motion_card' as const,
+          motion_preset: 'static_card' as const,
+          downloadUrl: null,
+        },
+        {
+          id: 'sc-1',
+          scene_index: 1,
+          duration_sec: 6,
+          narration_text: 'Pakai Airboom Pro biar kerja tenang.',
+          on_screen_text: '4 in 1 Touch Sensor',
+          visual_type: 'locked_product_photo' as const,
+          motion_preset: 'zoom_in' as const,
+          downloadUrl: 'https://storage.test/download/square-product.png',
+        },
+      ],
+      inputs: [],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const ttsCalls: Array<{ text: string; outDir: string }> = [];
+    const callbackBodies: Array<Record<string, unknown>> = [];
+    const ffmpegCalls: string[][] = [];
+    const capturedHtml: string[] = [];
+
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      if (url.includes('/download/square-product.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      if (url.includes('/upload/')) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.includes('/api/internal/render-callback')) {
+        callbackBodies.push(JSON.parse(String(init?.body ?? '{}')));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[], opts: { shell: boolean }) => {
+      expect(opts.shell).toBe(false);
+      if (cmd === 'ffprobe') {
+        const target = args[args.length - 1] ?? '';
+        if (target.includes('tts-scene-0')) {
+          return { stdout: '{"format":{"duration":"2.20"},"streams":[{"codec_type":"audio"}]}', stderr: '' };
+        }
+        if (target.includes('tts-scene-1')) {
+          return { stdout: '{"format":{"duration":"3.10"},"streams":[{"codec_type":"audio"}]}', stderr: '' };
+        }
+        if (target.includes('scene-1.png')) {
+          // 1:1 square product photo with specs text on left/right edges
+          return { stdout: '{"format":{"duration":"0"},"streams":[{"codec_type":"video","width":1000,"height":1000}]}', stderr: '' };
+        }
+        return { stdout: '{"format":{"duration":"5.85"},"streams":[{"codec_type":"video","width":1080,"height":1920},{"codec_type":"audio"}]}', stderr: '' };
+      }
+      if (cmd === 'ffmpeg') {
+        ffmpegCalls.push(args);
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') {
+          writeFileSync(outPath, Buffer.from('FAKE_MEDIA'));
+        }
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const fakeSynthesizeTts = vi.fn().mockImplementation(async (text: string, _voiceId: string, outDir: string) => {
+      ttsCalls.push({ text, outDir });
+      const audioPath = path.join(outDir, 'voiceover.mp3');
+      if (outDir.includes('tts-scene-0')) {
+        return {
+          audioPath,
+          wordTimings: [
+            { word: 'Susah', start_ms: 0, end_ms: 400 },
+            { word: 'fokus', start_ms: 400, end_ms: 800 },
+            { word: 'gara-gara', start_ms: 800, end_ms: 1300 },
+            { word: 'sekitar', start_ms: 1300, end_ms: 1700 },
+            { word: 'berisik?', start_ms: 1700, end_ms: 2200 },
+          ],
+        };
+      }
+      return {
+        audioPath,
+        wordTimings: [
+          { word: 'Pakai', start_ms: 0, end_ms: 500 },
+          { word: 'Airboom', start_ms: 500, end_ms: 1100 },
+          { word: 'Pro', start_ms: 1100, end_ms: 1600 },
+          { word: 'biar', start_ms: 1600, end_ms: 2100 },
+          { word: 'kerja', start_ms: 2100, end_ms: 2600 },
+          { word: 'tenang.', start_ms: 2600, end_ms: 3100 },
+        ],
+      };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: manifest.jobId,
+        renderRunId: manifest.renderRunId,
+        manifestUrl: `https://app.example.test/api/internal/render-manifest?job_id=${manifest.jobId}&render_run_id=${manifest.renderRunId}`,
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      {
+        fetchFn: fakeFetch as unknown as typeof fetch,
+        execFileFn: fakeExec,
+        synthesizeTtsFn: fakeSynthesizeTts,
+        launchBrowserFn: async () => ({
+          newPage: async () => ({
+            route: async () => undefined,
+            setContent: async (html: string) => {
+              capturedHtml.push(html);
+            },
+            evaluate: async () => undefined,
+            screenshot: async ({ path: outPath }: { path: string }) => {
+              const buf = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+              writeFileSync(outPath, buf);
+              return buf;
+            },
+            close: async () => undefined,
+          }),
+          close: async () => undefined,
+        }),
+      },
+    );
+
+    expect(res.status).toBe('succeeded');
+    // Per-scene TTS invoked once per scene with isolated directories
+    expect(ttsCalls).toHaveLength(2);
+    expect(ttsCalls[0].text).toBe('Susah fokus gara-gara sekitar berisik?');
+    expect(ttsCalls[1].text).toBe('Pakai Airboom Pro biar kerja tenang.');
+    expect(ttsCalls[0].outDir).not.toBe(ttsCalls[1].outDir);
+
+    // Motion card omits duplicate spoken narration body when subtitles are burned in
+    expect(capturedHtml).toHaveLength(1);
+    expect(capturedHtml[0]).not.toContain('Susah fokus gara-gara sekitar berisik?');
+
+    // Audio concat FFmpeg call normalizes & pads slots (2.2+0.3=2.5s and 3.1+0.25=3.35s)
+    const audioConcatCall = ffmpegCalls.find((a) =>
+      a.some((arg) => arg.includes('voiceover-synced.m4a')),
+    );
+    expect(audioConcatCall).toBeDefined();
+    const audioFc = audioConcatCall![audioConcatCall!.indexOf('-filter_complex') + 1];
+    expect(audioFc).toContain('atrim=start=0:end=2.5');
+    expect(audioFc).toContain('atrim=start=0:end=3.35');
+
+    // Main video stitch uses anti-crop blurBackdrop on square locked_product_photo AND exact xfade offset 2.5s
+    const videoStitchCall = ffmpegCalls.find((a) =>
+      a.some((arg) => arg.includes('xfade=transition=fade')),
+    );
+    expect(videoStitchCall).toBeDefined();
+    const videoFc = videoStitchCall![videoStitchCall!.indexOf('-filter_complex') + 1];
+    expect(videoFc).toContain('boxblur=');
+    expect(videoFc).toContain('scale=1000:1240:force_original_aspect_ratio=decrease');
+    expect(videoFc).toContain('xfade=transition=fade:duration=0.4:offset=2.5');
+
+    // Subtitles are chunked into <=3 words AND Scene 1 subtitles start at exact 2500ms cut boundary
+    const subs = callbackBodies[0].subtitles_json as Array<{
+      start_ms: number;
+      end_ms: number;
+      text: string;
+    }>;
+    expect(subs.length).toBeGreaterThanOrEqual(4);
+    for (const s of subs) {
+      expect(s.text.split(/\s+/).length).toBeLessThanOrEqual(3);
+    }
+    const scene1FirstSub = subs.find((s) => s.text.startsWith('Pakai'));
+    expect(scene1FirstSub).toBeDefined();
+    expect(scene1FirstSub!.start_ms).toBe(2500);
   });
 });

@@ -116,8 +116,21 @@ export default function JobStudioPage() {
       }
 
       try {
-        const [jobRes, assistRes, profileRes, assetsRes] = await Promise.all([
-          apiFetch<JobApiResponse>(`/api/jobs/${encodeURIComponent(jobId)}`),
+        if (options?.silent) {
+          const jobRes = await apiFetch<JobApiResponse>(
+            `/api/jobs/${encodeURIComponent(jobId)}`,
+          );
+          setJob(jobRes.job);
+          setScenes(jobRes.scenes ?? []);
+          setInputs(jobRes.inputs ?? []);
+          setSubtitles(jobRes.subtitles ?? []);
+          return;
+        }
+
+        const jobRes = await apiFetch<JobApiResponse>(
+          `/api/jobs/${encodeURIComponent(jobId)}`,
+        );
+        const [assistRes, profileRes, assetsRes] = await Promise.allSettled([
           apiFetch<AssistStatusDto>('/api/admin/assist'),
           apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
           apiFetch<{ assets: CreatorAssetDto[] }>('/api/creator/assets'),
@@ -127,12 +140,22 @@ export default function JobStudioPage() {
         setScenes(jobRes.scenes ?? []);
         setInputs(jobRes.inputs ?? []);
         setSubtitles(jobRes.subtitles ?? []);
-        setIsAdminAssist(Boolean(assistRes.isAdminAssist));
-        setProfile(profileRes.profile);
-        setAssets(assetsRes.assets ?? []);
+        if (assistRes.status === 'fulfilled') {
+          setIsAdminAssist(Boolean(assistRes.value.isAdminAssist));
+        }
+        if (profileRes.status === 'fulfilled') {
+          setProfile(profileRes.value.profile);
+        }
+        if (assetsRes.status === 'fulfilled') {
+          setAssets(assetsRes.value.assets ?? []);
+        }
       } catch (err) {
         if (err instanceof ApiUnauthorizedError) {
           router.replace('/login');
+          return;
+        }
+        if (options?.silent) {
+          // Keep current job visible on transient mobile polling blips.
           return;
         }
         setJob(null);
@@ -527,13 +550,26 @@ export default function JobStudioPage() {
         >
           {errorMsg || 'Proyek video tidak ditemukan.'}
         </div>
-        <Link
-          href="/"
-          className="pressable surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#18181B]"
-        >
-          <ArrowLeftIcon className="h-3.5 w-3.5" />
-          <span>Kembali ke Beranda</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void loadJobBundle();
+            }}
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+          >
+            <RefreshIcon className="h-3.5 w-3.5" />
+            <span>Muat Ulang</span>
+          </button>
+          <Link
+            href="/"
+            className="pressable surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#18181B]"
+          >
+            <ArrowLeftIcon className="h-3.5 w-3.5" />
+            <span>Kembali ke Beranda</span>
+          </Link>
+        </div>
       </div>
     );
   }

@@ -409,10 +409,17 @@ export async function apiFetch<T>(
   url: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    ...init,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      credentials: 'same-origin',
+      ...init,
+    });
+  } catch {
+    throw new Error(
+      'Koneksi ke server terputus sementara. Periksa internet Anda lalu ketuk Muat Ulang.',
+    );
+  }
 
   if (res.status === 401) {
     throw new ApiUnauthorizedError();

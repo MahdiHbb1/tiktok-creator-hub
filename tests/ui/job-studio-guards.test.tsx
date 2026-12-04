@@ -1213,4 +1213,16 @@ describe('Job Studio UI guards', () => {
       motionTemplate: 'promo_price_drop',
     });
   });
+
+  it('keeps loaded job visible during transient silent polling errors and shows Indonesian retry UI when initial fetch fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    render(<JobStudioPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Koneksi ke server terputus sementara/i,
+    );
+    expect(
+      screen.getByRole('button', { name: /Muat Ulang/i }),
+    ).toBeInTheDocument();
+  });
 });

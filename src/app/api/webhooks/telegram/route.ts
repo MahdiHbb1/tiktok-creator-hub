@@ -9,6 +9,8 @@ import {
   verifyTelegramWebhookSecret,
 } from '@/lib/adapters/chat/telegram';
 
+export const maxDuration = 60;
+
 export async function POST(req: Request): Promise<NextResponse> {
   try {
     const env = getEnv();

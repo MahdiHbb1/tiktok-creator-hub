@@ -5,7 +5,12 @@ import {
   BlueprintSchema,
   DailyBriefSchema,
 } from '@/lib/adapters/llm/types';
-import { createGeminiLlmAdapter, GEMINI_FLASH_MODEL } from '@/lib/adapters/llm/gemini';
+import {
+  buildGeminiClientOptions,
+  createGeminiLlmAdapter,
+  createResilientGeminiCaller,
+  GEMINI_FLASH_MODEL,
+} from '@/lib/adapters/llm/gemini';
 import type { DnsLookupFn } from '@/lib/security/ssrf-guard';
 
 const PUBLIC_DNS: DnsLookupFn = async () => [
@@ -338,5 +343,36 @@ describe('GeminiLlmAdapter', () => {
       label: 'Bebek Maskot',
     });
     expect(visual).toBe('Maskot bebek kuning memakai apron merah.');
+  });
+
+  it('auto-enables Vertex AI Express mode for AQ. keys with fallback to Gemini Developer API on auth mismatch', async () => {
+    expect(buildGeminiClientOptions('AQ.Ab8testKey123')).toEqual({
+      apiKey: 'AQ.Ab8testKey123',
+      vertexai: true,
+    });
+    expect(buildGeminiClientOptions('  AIzaSyExampleKey  ')).toEqual({
+      apiKey: 'AIzaSyExampleKey',
+    });
+
+    const calledConfigs: Array<{ apiKey: string; vertexai?: true }> = [];
+    const caller = createResilientGeminiCaller('AQ.Ab8testKey123', (opts) => {
+      calledConfigs.push(opts);
+      return async () => {
+        if (opts.vertexai) {
+          throw Object.assign(new Error('API key not valid'), { status: 400 });
+        }
+        return { text: 'OK from fallback' };
+      };
+    });
+
+    const res = await caller({
+      model: GEMINI_FLASH_MODEL,
+      contents: 'Halo',
+    });
+    expect(res.text).toBe('OK from fallback');
+    expect(calledConfigs).toEqual([
+      { apiKey: 'AQ.Ab8testKey123', vertexai: true },
+      { apiKey: 'AQ.Ab8testKey123' },
+    ]);
   });
 });

@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import { createResilientGeminiCaller } from '@/lib/adapters/llm/gemini';
 import {
   createPostgresAdminAssistStore,
   ForbiddenError,
@@ -605,8 +606,8 @@ async function runGeminiFlashText(
     return null;
   }
   try {
-    const ai = new GoogleGenAI({ apiKey });
-    const response = await ai.models.generateContent({
+    const callGemini = createResilientGeminiCaller(apiKey);
+    const response = await callGemini({
       model: 'gemini-2.5-flash',
       contents,
     });
@@ -771,6 +772,11 @@ export function handleCreatorApiError(err: unknown): NextResponse {
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
+  const summary =
+    err instanceof Error
+      ? `${err.name}: ${err.message.slice(0, 300)}`
+      : String(err).slice(0, 300);
+  console.error('[api-500]', summary);
   return NextResponse.json(
     { error: 'Terjadi kesalahan pada server. Silakan coba lagi.' },
     { status: 500, headers: { 'Cache-Control': 'no-store' } },

@@ -50,7 +50,7 @@ export default function SignupPage() {
           displayName: displayName.trim(),
           email: email.trim(),
           password,
-          inviteCode: inviteCode.trim(),
+          inviteCode: inviteCode.trim().toUpperCase(),
         }),
       });
 
@@ -174,7 +174,7 @@ export default function SignupPage() {
             enterKeyHint="done"
             required
             value={inviteCode}
-            onChange={(e) => setInviteCode(e.target.value)}
+            onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
             placeholder="Masukkan kode undangan"
             className="font-mono-nums min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm uppercase tracking-wider text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-[#A8A29E]"
           />

@@ -5,6 +5,8 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { AudioModeSchema } from '@/lib/adapters/llm/types';
 import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
+
+export const maxDuration = 60;
 import {
   CreatorValidationError,
   jsonOk,

@@ -5,6 +5,8 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { assertCreatorStoragePath } from '@/lib/security/upload-guard';
 import { resolveBrowserFileMime } from '@/lib/ui/creator-labels';
+
+export const maxDuration = 60;
 import {
   ASSET_SIGNED_URL_TTL_SEC,
   ASSETS_BUCKET,

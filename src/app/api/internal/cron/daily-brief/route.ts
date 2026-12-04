@@ -10,6 +10,8 @@ import {
   verifyCronBearerToken,
 } from '@/lib/publish/cron-jobs';
 
+export const maxDuration = 60;
+
 export async function POST(req: Request): Promise<NextResponse> {
   try {
     const env = getEnv();

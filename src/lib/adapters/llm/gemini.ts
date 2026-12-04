@@ -262,6 +262,81 @@ function formatReferenceText(ref: {
   return lines.join('\n');
 }
 
+export interface GeminiClientInitOptions {
+  apiKey: string;
+  vertexai?: true;
+}
+
+/**
+ * Selects Vertex AI Express Mode (`vertexai: true`) automatically for `AQ.` keys
+ * and standard Gemini Developer API options for `AIza...` keys.
+ */
+export function buildGeminiClientOptions(apiKey: string): GeminiClientInitOptions {
+  const trimmed = apiKey.trim();
+  if (trimmed.startsWith('AQ.')) {
+    return { apiKey: trimmed, vertexai: true };
+  }
+  return { apiKey: trimmed };
+}
+
+function isAuthOrEndpointMismatchError(err: unknown): boolean {
+  const status = readNumericStatus(err);
+  if (status === 400 || status === 401 || status === 403 || status === 404) {
+    return true;
+  }
+  if (err instanceof Error) {
+    return /API_KEY_INVALID|API key not valid|UNAUTHENTICATED|PERMISSION_DENIED/i.test(
+      err.message,
+    );
+  }
+  return false;
+}
+
+/**
+ * Builds a Gemini `generateContent` caller that supports both standard AI Studio keys
+ * and Vertex AI Express (`AQ.`) keys, falling back once on endpoint/auth mismatch.
+ */
+export function createResilientGeminiCaller(
+  apiKey: string,
+  clientFactory?: (
+    opts: GeminiClientInitOptions,
+  ) => (params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult>,
+): (params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult> {
+  const primaryOpts = buildGeminiClientOptions(apiKey);
+  const makeCaller =
+    clientFactory ??
+    ((opts: GeminiClientInitOptions) => {
+      const ai = new GoogleGenAI(opts);
+      return (params: GeminiGenerateContentParams) =>
+        ai.models.generateContent(params);
+    });
+
+  const primaryCall = makeCaller(primaryOpts);
+  let fallbackCall:
+    | ((params: GeminiGenerateContentParams) => Promise<GeminiGenerateContentResult>)
+    | null = null;
+  let preferFallback = false;
+
+  return async (params: GeminiGenerateContentParams) => {
+    if (preferFallback && fallbackCall) {
+      return fallbackCall(params);
+    }
+    try {
+      return await primaryCall(params);
+    } catch (err) {
+      if (primaryOpts.vertexai && isAuthOrEndpointMismatchError(err)) {
+        if (!fallbackCall) {
+          fallbackCall = makeCaller({ apiKey: primaryOpts.apiKey });
+        }
+        const res = await fallbackCall(params);
+        preferFallback = true;
+        return res;
+      }
+      throw err;
+    }
+  };
+}
+
 /**
  * Creates a stateless Gemini 2.5 Flash implementation of `LlmAdapter` with exponential-backoff
  * retry on HTTP 429 / transient rate limits and strict Zod validation for structured outputs.
@@ -277,12 +352,7 @@ export function createGeminiLlmAdapter(
   const sleepFn = deps.sleepFn ?? defaultSleep;
   const baseDelayMs = Math.max(0, deps.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
   const runGenerateContent =
-    deps.generateContent ??
-    (() => {
-      const ai = new GoogleGenAI({ apiKey });
-      return (params: GeminiGenerateContentParams) =>
-        ai.models.generateContent(params);
-    })();
+    deps.generateContent ?? createResilientGeminiCaller(apiKey);
 
   async function callModel(
     params: Omit<GeminiGenerateContentParams, 'model'>,

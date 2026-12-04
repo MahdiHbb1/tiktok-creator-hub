@@ -34,6 +34,8 @@ import {
 import { validateUploadFile } from '@/lib/security/upload-guard';
 import { resolveBrowserFileMime } from '@/lib/ui/creator-labels';
 
+export const maxDuration = 60;
+
 const CreateJobBodySchema = z
   .object({
     mode: CreatorModeSchema.optional(),

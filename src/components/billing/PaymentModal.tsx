@@ -341,12 +341,21 @@ export function PaymentModal({
           </div>
         ) : null}
 
-        {statusData?.wallet ? (
-          <div className="flex items-center justify-between rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-3.5 py-2.5 text-xs">
-            <span className="font-medium text-[#475569]">Kredit saat ini</span>
-            <span className="tabular-nums font-bold text-[#111827]">
-              {statusData.wallet.totalCreditsRemaining} video
-              {statusData.wallet.isProActive ? ' · Pro Aktif' : ''}
+        {statusData ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-3.5 py-2.5 text-xs">
+            <div>
+              <span className="font-medium text-[#475569]">Kredit: </span>
+              <span className="tabular-nums font-bold text-[#111827]">
+                {statusData.wallet.totalCreditsRemaining} video
+                {statusData.wallet.isProActive ? ' · Pro Aktif' : ''}
+              </span>
+            </div>
+            <span className="rounded-full border border-black/[0.08] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#111827]">
+              {statusData.midtransConfigured
+                ? 'Midtrans Snap'
+                : statusData.qrisConfigured
+                  ? `QRIS · ${statusData.qrisMerchantName || 'Merchant'}`
+                  : 'Mode Sandbox'}
             </span>
           </div>
         ) : null}

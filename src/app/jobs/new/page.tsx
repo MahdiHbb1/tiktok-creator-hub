@@ -489,6 +489,16 @@ export default function NewJobPage() {
             className: 'border-rose-200 bg-rose-50 text-rose-900',
           };
 
+  const hasAudioStep = mode === 'product_promo';
+  const hasProductClipStep = mode === 'product_promo';
+  const stepMode = 1;
+  const stepAudio = 2;
+  const stepIdea = hasAudioStep ? 3 : 2;
+  const stepVoice = stepIdea + 1;
+  const stepProductClip = stepVoice + 1;
+  const stepAssets = hasProductClipStep ? stepProductClip + 1 : stepVoice + 1;
+  const stepStrategy = stepAssets + 1;
+
   if (loading) {
     return (
       <div className="space-y-4">
@@ -539,10 +549,17 @@ export default function NewJobPage() {
       ) : null}
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        <fieldset className="surface-card space-y-2.5 rounded-[24px] p-4">
-          <legend className="px-1 text-sm font-bold text-[#111827]">
-            1. Pilih Jenis Video
-          </legend>
+        <section
+          role="group"
+          aria-labelledby="new-step-mode-heading"
+          className="surface-card space-y-3 rounded-[24px] p-4"
+        >
+          <h2
+            id="new-step-mode-heading"
+            className="text-sm font-bold text-[#111827]"
+          >
+            {stepMode}. Pilih Jenis Video
+          </h2>
           <div className="space-y-2">
             {CREATOR_MODE_OPTIONS.map((opt) => {
               const checked = mode === opt.value;
@@ -588,13 +605,20 @@ export default function NewJobPage() {
               );
             })}
           </div>
-        </fieldset>
+        </section>
 
-        {mode === 'product_promo' ? (
-          <fieldset className="surface-card space-y-2.5 rounded-[24px] p-4">
-            <legend className="px-1 text-sm font-bold text-[#111827]">
-              2. Pilihan Suara Narasi
-            </legend>
+        {hasAudioStep ? (
+          <section
+            role="group"
+            aria-labelledby="new-step-audio-heading"
+            className="surface-card space-y-3 rounded-[24px] p-4"
+          >
+            <h2
+              id="new-step-audio-heading"
+              className="text-sm font-bold text-[#111827]"
+            >
+              {stepAudio}. Pilihan Suara Narasi
+            </h2>
             <div className="space-y-2">
               {AUDIO_MODE_OPTIONS.map((opt) => {
                 const checked = audioMode === opt.value;
@@ -629,12 +653,12 @@ export default function NewJobPage() {
                 );
               })}
             </div>
-          </fieldset>
+          </section>
         ) : null}
 
         <section className="surface-card space-y-3.5 rounded-[24px] p-4">
           <h2 className="text-sm font-bold text-[#111827]">
-            3. Ide Konten & Referensi TikTok
+            {stepIdea}. Ide Konten & Referensi TikTok
           </h2>
 
           <div className="space-y-1.5">
@@ -703,7 +727,7 @@ export default function NewJobPage() {
 
         <section className="surface-card space-y-3 rounded-[24px] p-4">
           <h2 className="text-sm font-bold text-[#111827]">
-            4. Rekam Suara atau Unggah Audio (opsional, maks. 50 MB)
+            {stepVoice}. Rekam Suara atau Unggah Audio (opsional, maks. 50 MB)
           </h2>
           <p className="text-xs leading-relaxed text-[#475569]">
             Cocok bila Anda ingin memakai rekaman suara asli untuk menjelaskan produk.
@@ -761,14 +785,14 @@ export default function NewJobPage() {
           </div>
         </section>
 
-        {mode === 'product_promo' ? (
+        {hasProductClipStep ? (
           <section className="surface-card space-y-3 rounded-[24px] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="new-product-clip-upload"
                 className="text-sm font-bold text-[#111827]"
               >
-                4b. Klip Video Produk (opsional, maks. 50 MB)
+                {stepProductClip}. Klip Video Produk (opsional, maks. 50 MB)
               </label>
               {productClipFile ? (
                 <button
@@ -800,7 +824,7 @@ export default function NewJobPage() {
         <section className="surface-card space-y-3 rounded-[24px] p-4">
           <div className="flex items-center justify-between gap-2">
             <h2 className="tabular-nums text-sm font-bold text-[#111827]">
-              5. Pilih Aset Produk / Referensi ({selectedAssetIds.length}/10)
+              {stepAssets}. Pilih Aset Produk / Referensi ({selectedAssetIds.length}/10)
             </h2>
             <Link
               href="/assets"
@@ -874,7 +898,7 @@ export default function NewJobPage() {
           <section className="surface-card space-y-4 rounded-[24px] p-4">
             <div className="space-y-1">
               <h2 className="text-sm font-bold text-[#111827]">
-                Strategi Promosi & Dasar Klaim
+                {stepStrategy}. Strategi Promosi & Dasar Klaim
               </h2>
               <p className="text-xs leading-relaxed text-[#475569]">
                 Tentukan sudut jualan dan batas kejujuran klaim agar naskah aman di TikTok Shop.

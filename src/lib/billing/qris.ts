@@ -6,6 +6,14 @@ export interface EmvTagEntry {
 }
 
 /**
+ * Normalizes a QRIS payload string from environment variables by stripping accidental outer quotes and line breaks.
+ */
+export function normalizeQrisPayload(raw: string): string {
+  const trimmed = raw.trim().replace(/^["']+|["']+$/g, '').trim();
+  return trimmed.replace(/[\r\n]+/g, '');
+}
+
+/**
  * Computes EMVCo CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) as 4 uppercase hex chars.
  */
 export function computeCrc16CcittFalse(input: string): string {
@@ -60,7 +68,7 @@ export function parseTopLevelEmvTags(payload: string): EmvTagEntry[] {
 }
 
 export function extractQrisMerchantName(payload: string): string | null {
-  const tags = parseTopLevelEmvTags(payload);
+  const tags = parseTopLevelEmvTags(normalizeQrisPayload(payload));
   const tag59 = tags.find((entry) => entry.tag === '59');
   const trimmed = tag59?.value.trim();
   return trimmed ? trimmed : null;
@@ -70,7 +78,7 @@ export function extractQrisMerchantName(payload: string): string | null {
  * Validates EMVCo QRIS structure (`000201`, country `58=ID`, valid trailing `6304` CRC-16).
  */
 export function validateStaticQrisPayload(rawPayload: string): boolean {
-  const trimmed = rawPayload.trim();
+  const trimmed = normalizeQrisPayload(rawPayload);
   if (!trimmed.startsWith('000201') || trimmed.length < 24) {
     return false;
   }
@@ -103,7 +111,7 @@ export function buildDynamicQrisPayload(
   staticPayload: string,
   amountIdr: number,
 ): string {
-  const trimmed = staticPayload.trim();
+  const trimmed = normalizeQrisPayload(staticPayload);
   if (!validateStaticQrisPayload(trimmed)) {
     throw new Error('Payload QRIS statis tidak valid atau CRC tidak cocok.');
   }
@@ -151,10 +159,11 @@ export function buildDynamicQrisPayload(
 }
 
 /**
- * Renders a QRIS payload string as a crisp high-contrast PNG data URL for browser pop-ups.
+ * Renders a QRIS payload string as a pure-JS SVG data URL (serverless-safe, razor-sharp).
  */
 export async function renderQrisDataUrl(qrisPayload: string): Promise<string> {
-  return QRCode.toDataURL(qrisPayload, {
+  const svg = await QRCode.toString(qrisPayload, {
+    type: 'svg',
     errorCorrectionLevel: 'M',
     margin: 2,
     width: 320,
@@ -163,4 +172,5 @@ export async function renderQrisDataUrl(qrisPayload: string): Promise<string> {
       light: '#FFFFFF',
     },
   });
+  return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
 }

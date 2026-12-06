@@ -23,6 +23,7 @@ const envSchema = z.object({
     ),
   RENDER_CALLBACK_SECRET: z.string().min(32),
   TELEGRAM_BOT_TOKEN: z.string().min(1),
+  TELEGRAM_BOT_USERNAME: optionalNonEmptyString,
   TELEGRAM_WEBHOOK_SECRET: z.string().min(1),
   CRON_SECRET: z.string().min(1),
   NEXT_PUBLIC_APP_URL: z.string().url(),

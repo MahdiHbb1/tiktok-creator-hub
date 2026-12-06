@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthContext } from '@/lib/auth/session';
 import {
+  BillingConfigError,
   createCheckoutOrder,
   reviewQrisOrderByAdmin,
   submitQrisPaymentConfirmation,
@@ -9,6 +10,7 @@ import {
   buildDynamicQrisPayload,
   computeCrc16CcittFalse,
   extractQrisMerchantName,
+  normalizeQrisPayload,
   parseTopLevelEmvTags,
   renderQrisDataUrl,
   validateStaticQrisPayload,
@@ -28,12 +30,15 @@ const BUYER_CTX: AuthContext = {
 };
 
 describe('Dynamic EMVCo QRIS engine & manual verification flow', () => {
-  it('validates static QRIS, injects exact Rupiah Tag 54 + dynamic Tag 01=12 + valid CRC, and renders PNG data URL', async () => {
+  it('validates static QRIS, injects exact Rupiah Tag 54 + dynamic Tag 01=12 + valid CRC, and renders SVG data URL', async () => {
     const sampleStatic = makeSampleStaticQris('KREATOR TEST');
     expect(validateStaticQrisPayload(sampleStatic)).toBe(true);
     expect(validateStaticQrisPayload(`${sampleStatic.slice(0, -1)}X`)).toBe(
       false,
     );
+    expect(
+      normalizeQrisPayload(`  "${sampleStatic.slice(0, 10)}\n${sampleStatic.slice(10)}"  `),
+    ).toBe(sampleStatic);
     expect(extractQrisMerchantName(sampleStatic)).toBe('KREATOR TEST');
 
     const dynamic99k = buildDynamicQrisPayload(sampleStatic, 99_000);
@@ -45,7 +50,7 @@ describe('Dynamic EMVCo QRIS engine & manual verification flow', () => {
     expect(tags.find((t) => t.tag === '58')?.value).toBe('ID');
 
     const dataUrl = await renderQrisDataUrl(dynamic99k);
-    expect(dataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(dataUrl).toMatch(/^data:image\/svg\+xml;base64,/);
   });
 
   it('creates qris_manual checkout order when QRIS_STATIC_PAYLOAD is set and notifies Telegram admin on confirmation', async () => {
@@ -155,7 +160,7 @@ describe('Dynamic EMVCo QRIS engine & manual verification flow', () => {
     expect(checkout.mode).toBe('qris_manual');
     expect(checkout.order.amount_idr).toBe(5_000);
     expect(checkout.qris?.merchantName).toBe('MERCHANT STUDIO');
-    expect(checkout.qris?.qrDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(checkout.qris?.qrDataUrl).toMatch(/^data:image\/svg\+xml;base64,/);
 
     const confirmed = await submitQrisPaymentConfirmation(
       adminMock,
@@ -180,5 +185,54 @@ describe('Dynamic EMVCo QRIS engine & manual verification flow', () => {
     expect(approved.status).toBe('paid');
     expect(approved.wallet?.paygCreditsRemaining).toBe(1);
     expect(tgFetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws BillingConfigError (503) with migration guidance when billing_orders table is missing in Supabase', async () => {
+    const sampleStatic = makeSampleStaticQris('MERCHANT STUDIO');
+    const missingTableAdmin = {
+      from(table: string) {
+        if (table === 'creators') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({
+                  data: { display_name: 'Kreator' },
+                  error: null,
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          insert: () => ({
+            select: () => ({
+              single: async () => ({
+                data: null,
+                error: {
+                  code: 'PGRST205',
+                  message: "Could not find the table 'public.billing_orders' in the schema cache",
+                },
+              }),
+            }),
+          }),
+        };
+      },
+    } as unknown as Parameters<typeof createCheckoutOrder>[0];
+
+    await expect(
+      createCheckoutOrder(
+        missingTableAdmin,
+        BUYER_CTX,
+        {
+          MIDTRANS_SERVER_KEY: undefined,
+          MIDTRANS_IS_PRODUCTION: false,
+          NEXT_PUBLIC_APP_URL: 'https://studio.example.com',
+          QRIS_STATIC_PAYLOAD: sampleStatic,
+          QRIS_MERCHANT_NAME: 'MERCHANT STUDIO',
+          QRIS_IMAGE_URL: undefined,
+        },
+        { productType: 'pro_monthly', quantity: 1 },
+      ),
+    ).rejects.toThrow(BillingConfigError);
   });
 });

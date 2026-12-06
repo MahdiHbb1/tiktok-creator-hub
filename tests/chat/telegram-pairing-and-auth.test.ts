@@ -66,6 +66,11 @@ describe('telegram pairing & security', () => {
       999,
       expect.stringMatching(/terhubung/i),
     );
+
+    await adapter.handleIncomingUpdate({
+      message: { chat: { id: 999 }, from: { id: 999 }, text: '/start link_Z9K2M1' },
+    });
+    expect(bindTelegram).toHaveBeenCalledWith('Z9K2M1', 999);
   });
 
   it('ignores unpaired callback_query silently and allows /start instructions without DB writes', async () => {

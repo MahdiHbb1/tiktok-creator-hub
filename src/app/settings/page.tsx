@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { CheckIcon, CopyIcon } from '@/components/Icons';
+import { CheckIcon, ChevronRightIcon, CopyIcon } from '@/components/Icons';
 import { PaymentModal } from '@/components/billing/PaymentModal';
 import {
   getCachedJson,
@@ -40,6 +40,8 @@ interface PairingResult {
   code: string;
   expiresAt: string;
   command: string;
+  botUsername?: string | null;
+  deepLink?: string | null;
 }
 
 export default function SettingsPage() {
@@ -155,6 +157,15 @@ export default function SettingsPage() {
     PendingAdminQrisOrderDto[]
   >([]);
   const [reviewingOrderId, setReviewingOrderId] = useState<string | null>(null);
+  const [byokExpanded, setByokExpanded] = useState(false);
+  const [selectedByokProvider, setSelectedByokProvider] =
+    useState<ByokKeyItemDto['provider']>('gemini');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#byok') {
+      setByokExpanded(true);
+    }
+  }, []);
 
   const loadBillingAndByokSoft = useCallback(async (isAdminOwner = false) => {
     const [billingRes, keysRes, adminBillingRes] = await Promise.allSettled([
@@ -942,14 +953,32 @@ export default function SettingsPage() {
               className="pressable min-h-[44px] w-full rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
             >
               {pairingLoading
-                ? 'Membuat kode...'
-                : 'Buat Kode Pairing Telegram (/link)'}
+                ? 'Menyiapkan tautan bot...'
+                : 'Hubungkan Telegram (1-Klik)'}
             </button>
 
             {pairing ? (
-              <div className="space-y-2 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
+              <div className="space-y-2.5 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
+                {pairing.deepLink ? (
+                  <div className="space-y-1.5">
+                    <a
+                      href={pairing.deepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="pressable cta-primary inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white"
+                    >
+                      <span>Buka Bot Telegram Sekarang</span>
+                      <ChevronRightIcon className="h-4 w-4" />
+                    </a>
+                    <p className="text-xs leading-relaxed text-[#475569]">
+                      Ketuk tombol di atas untuk langsung masuk ke bot Telegram, lalu tekan tombol <strong>Mulai / Start</strong> agar otomatis terhubung.
+                    </p>
+                  </div>
+                ) : null}
                 <p className="text-xs text-[#475569]">
-                  Kirim pesan ini ke bot Telegram Anda dalam 10 menit:
+                  {pairing.deepLink
+                    ? 'Atau kirim perintah ini secara manual ke bot:'
+                    : 'Kirim pesan ini ke bot Telegram Anda dalam 10 menit:'}
                 </p>
                 <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5">
                   <code className="font-mono-nums text-sm font-semibold tracking-wider text-[#111827]">
@@ -1102,7 +1131,7 @@ export default function SettingsPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#111827]">
-              Paket &amp; Kredit AI (Midtrans)
+              Paket &amp; Kredit AI
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
               Pilih langganan Pro Bulanan (Rp99.000/30 video) atau bayar satuan per video (Rp5.000/video).
@@ -1189,119 +1218,213 @@ export default function SettingsPage() {
         }}
       />
 
-      {/* 3C. Kunci API Pribadi (BYO API Key) */}
-      <section
-        id="byok"
-        className="surface-card space-y-4 rounded-[24px] p-5"
-      >
-        <div className="space-y-1">
-          <h2 className="text-base font-bold text-[#111827]">
-            Kunci API Pribadi (BYO API Key)
-          </h2>
-          <p className="text-xs leading-relaxed text-[#475569]">
-            Pakai kuota model berbayar milik Anda sendiri. Seluruh kunci dienkripsi AES-256-GCM di server dan tidak pernah dikirim balik dalam bentuk teks asli.
-          </p>
-        </div>
+      {/* 3C. Kunci API Pribadi (BYO API Key - Collapsible Dropdown) */}
+      <section id="byok" className="surface-card rounded-[24px] p-5">
+        <button
+          type="button"
+          aria-expanded={byokExpanded}
+          onClick={() => setByokExpanded((prev) => !prev)}
+          className="pressable flex w-full items-center justify-between gap-3 text-left"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-base font-bold text-[#111827]">
+              Kunci API Pribadi (BYO API Key)
+            </h2>
+            <p className="text-xs leading-relaxed text-[#475569]">
+              Ketuk untuk pasang atau ganti kunci AI Anda sendiri (opsional).
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {(() => {
+              const connectedCount = byokKeys.filter((k) => k.connected).length;
+              return (
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                    connectedCount > 0
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
+                  }`}
+                >
+                  {connectedCount > 0
+                    ? `${connectedCount} Terhubung`
+                    : 'Opsional'}
+                </span>
+              );
+            })()}
+            <ChevronRightIcon
+              className={`h-4 w-4 text-[#475569] transition-transform duration-200 ${
+                byokExpanded ? 'rotate-90' : ''
+              }`}
+            />
+          </div>
+        </button>
 
-        <div className="rounded-[14px] border border-sky-200 bg-sky-50/85 p-3 text-xs leading-relaxed text-sky-950">
-          <strong>Catatan Gemini:</strong> Langganan chat web consumer (<em>Gemini Pro / Google One</em> di gemini.google.com) terpisah dari kuota API developer. Yang dapat diinput di sini adalah <strong>Gemini API Key</strong> dari Google AI Studio (<code>aistudio.google.com/apikey</code>).
-        </div>
+        {byokExpanded ? (
+          <div className="mt-4 space-y-4 border-t border-black/[0.06] pt-4">
+            <p className="text-xs leading-relaxed text-[#475569]">
+              Seluruh kunci dienkripsi AES-256-GCM di server dan tidak pernah dikirim balik dalam bentuk teks asli.
+            </p>
 
-        <div className="space-y-3">
-          {byokKeys.map((item) => {
-            const savingThis = savingByokProvider === item.provider;
-            const deletingThis = deletingByokProvider === item.provider;
-            return (
-              <div
-                key={item.provider}
-                className="space-y-2.5 rounded-[16px] border border-black/[0.07] bg-[#F4F6FA] p-3.5"
+            <div className="rounded-[14px] border border-sky-200 bg-sky-50/85 p-3 text-xs leading-relaxed text-sky-950">
+              <strong>Catatan Gemini:</strong> Langganan chat web consumer (<em>Gemini Pro / Google One</em> di gemini.google.com) terpisah dari kuota API developer. Yang dapat diinput di sini adalah <strong>Gemini API Key</strong> dari Google AI Studio (<code>aistudio.google.com/apikey</code>).
+            </div>
+
+            {byokKeys.some((k) => k.connected) ? (
+              <div className="flex flex-wrap gap-1.5">
+                {byokKeys
+                  .filter((k) => k.connected)
+                  .map((k) => (
+                    <button
+                      key={k.provider}
+                      type="button"
+                      onClick={() => setSelectedByokProvider(k.provider)}
+                      className={`pressable rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                        selectedByokProvider === k.provider
+                          ? 'border-[#111827] bg-[#111827] text-white'
+                          : 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                      }`}
+                    >
+                      {k.label} · {k.keyHint}
+                    </button>
+                  ))}
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="byok-provider-select"
+                className="block text-xs font-semibold text-[#111827]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-[#111827]">
-                      {item.label}
-                    </p>
-                    <p className="text-xs text-[#475569]">
-                      {item.categoryLabel} · Default: <code>{item.defaultModel}</code>
-                    </p>
+                Pilih Provider API
+              </label>
+              <select
+                id="byok-provider-select"
+                value={selectedByokProvider}
+                onChange={(e) =>
+                  setSelectedByokProvider(
+                    e.target.value as ByokKeyItemDto['provider'],
+                  )
+                }
+                className="studio-input text-xs"
+              >
+                {byokKeys.map((opt) => (
+                  <option key={opt.provider} value={opt.provider}>
+                    {opt.label} — {opt.categoryLabel}
+                    {opt.connected ? ` (${opt.keyHint ?? 'Terhubung'})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {(() => {
+              const activeItem =
+                byokKeys.find((k) => k.provider === selectedByokProvider) ??
+                byokKeys[0];
+              if (!activeItem) {
+                return (
+                  <p className="text-xs text-[#475569]">
+                    Memuat daftar provider API...
+                  </p>
+                );
+              }
+              const savingThis = savingByokProvider === activeItem.provider;
+              const deletingThis = deletingByokProvider === activeItem.provider;
+              return (
+                <div className="space-y-2.5 rounded-[16px] border border-black/[0.07] bg-[#F4F6FA] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-bold text-[#111827]">
+                        {activeItem.label}
+                      </p>
+                      <p className="text-xs text-[#475569]">
+                        {activeItem.categoryLabel} · Default:{' '}
+                        <code>{activeItem.defaultModel}</code>
+                      </p>
+                    </div>
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                        activeItem.connected
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                          : 'border-black/[0.08] bg-white text-[#475569]'
+                      }`}
+                    >
+                      {activeItem.connected
+                        ? `Tersimpan ${activeItem.keyHint ?? ''}`
+                        : 'Belum Diisi'}
+                    </span>
                   </div>
-                  <span
-                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                      item.connected
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                        : 'border-black/[0.08] bg-white text-[#475569]'
-                    }`}
-                  >
-                    {item.connected
-                      ? `Tersimpan ${item.keyHint ?? ''}`
-                      : 'Belum Diisi'}
-                  </span>
-                </div>
 
-                <p className="text-xs leading-relaxed text-[#475569]">
-                  {item.setupHint}
-                </p>
+                  <p className="text-xs leading-relaxed text-[#475569]">
+                    {activeItem.setupHint}
+                  </p>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    disabled={isAdminAssist || savingThis}
-                    aria-label={`API Key ${item.label}`}
-                    value={byokKeyInputs[item.provider] ?? ''}
-                    onChange={(e) =>
-                      setByokKeyInputs((prev) => ({
-                        ...prev,
-                        [item.provider]: e.target.value,
-                      }))
-                    }
-                    placeholder={
-                      item.connected
-                        ? 'Isi kunci baru untuk mengganti...'
-                        : item.placeholder
-                    }
-                    className="studio-input text-xs"
-                  />
-                  <input
-                    type="text"
-                    disabled={isAdminAssist || savingThis}
-                    aria-label={`Model opsional ${item.label}`}
-                    value={byokModelInputs[item.provider] ?? ''}
-                    onChange={(e) =>
-                      setByokModelInputs((prev) => ({
-                        ...prev,
-                        [item.provider]: e.target.value,
-                      }))
-                    }
-                    placeholder={`Model opsional (${item.defaultModel})`}
-                    className="studio-input text-xs"
-                  />
-                </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      disabled={isAdminAssist || savingThis}
+                      aria-label={`API Key ${activeItem.label}`}
+                      value={byokKeyInputs[activeItem.provider] ?? ''}
+                      onChange={(e) =>
+                        setByokKeyInputs((prev) => ({
+                          ...prev,
+                          [activeItem.provider]: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        activeItem.connected
+                          ? 'Isi kunci baru untuk mengganti...'
+                          : activeItem.placeholder
+                      }
+                      className="studio-input text-xs"
+                    />
+                    <input
+                      type="text"
+                      disabled={isAdminAssist || savingThis}
+                      aria-label={`Model opsional ${activeItem.label}`}
+                      value={byokModelInputs[activeItem.provider] ?? ''}
+                      onChange={(e) =>
+                        setByokModelInputs((prev) => ({
+                          ...prev,
+                          [activeItem.provider]: e.target.value,
+                        }))
+                      }
+                      placeholder={`Model opsional (${activeItem.defaultModel})`}
+                      className="studio-input text-xs"
+                    />
+                  </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={isAdminAssist || savingThis}
-                    onClick={() => void handleSaveByokKey(item.provider)}
-                    className="pressable min-h-[40px] flex-1 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
-                  >
-                    {savingThis ? 'Menyimpan...' : `Simpan ${item.label}`}
-                  </button>
-                  {item.connected ? (
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={isAdminAssist || deletingThis}
-                      onClick={() => void handleDeleteByokKey(item.provider)}
-                      className="pressable min-h-[40px] rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      disabled={isAdminAssist || savingThis}
+                      onClick={() =>
+                        void handleSaveByokKey(activeItem.provider)
+                      }
+                      className="pressable min-h-[40px] flex-1 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
                     >
-                      {deletingThis ? '...' : 'Hapus'}
+                      {savingThis
+                        ? 'Menyimpan...'
+                        : `Simpan ${activeItem.label}`}
                     </button>
-                  ) : null}
+                    {activeItem.connected ? (
+                      <button
+                        type="button"
+                        disabled={isAdminAssist || deletingThis}
+                        onClick={() =>
+                          void handleDeleteByokKey(activeItem.provider)
+                        }
+                        className="pressable min-h-[40px] rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                      >
+                        {deletingThis ? '...' : 'Hapus'}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })()}
+          </div>
+        ) : null}
       </section>
 
       {/* 4. Izin Bantuan Admin */}

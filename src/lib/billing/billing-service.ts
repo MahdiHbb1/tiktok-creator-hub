@@ -25,6 +25,7 @@ import {
 import {
   buildDynamicQrisPayload,
   extractQrisMerchantName,
+  normalizeQrisPayload,
   renderQrisDataUrl,
   validateStaticQrisPayload,
 } from './qris';
@@ -202,7 +203,9 @@ export function getBillingCatalogMetadata(
 ) {
   const isProduction = Boolean(env.MIDTRANS_IS_PRODUCTION);
   const endpoints = getMidtransEndpoints(isProduction);
-  const staticPayload = env.QRIS_STATIC_PAYLOAD?.trim() || '';
+  const staticPayload = env.QRIS_STATIC_PAYLOAD
+    ? normalizeQrisPayload(env.QRIS_STATIC_PAYLOAD)
+    : '';
   const imageUrl = env.QRIS_IMAGE_URL?.trim() || '';
   const qrisMerchantName =
     env.QRIS_MERCHANT_NAME?.trim() ||
@@ -263,7 +266,9 @@ export async function createCheckoutOrder(
 
   const isProduction = Boolean(env.MIDTRANS_IS_PRODUCTION);
   const serverKey = env.MIDTRANS_SERVER_KEY?.trim() ?? '';
-  const staticQris = env.QRIS_STATIC_PAYLOAD?.trim() ?? '';
+  const staticQris = env.QRIS_STATIC_PAYLOAD
+    ? normalizeQrisPayload(env.QRIS_STATIC_PAYLOAD)
+    : '';
   const qrisImageUrl = env.QRIS_IMAGE_URL?.trim() ?? '';
 
   if (!serverKey && !staticQris && !qrisImageUrl && isProduction) {
@@ -374,6 +379,29 @@ export async function createCheckoutOrder(
     .single();
 
   if (insertError || !inserted) {
+    const errObj = insertError as { code?: unknown; message?: unknown } | null;
+    const code = typeof errObj?.code === 'string' ? errObj.code : '';
+    const msg =
+      errObj && typeof errObj.message === 'string'
+        ? errObj.message
+        : String(insertError ?? '');
+    console.error('[billing-order-error]', code || 'UNKNOWN', msg.slice(0, 240));
+
+    if (code === '23514' || /check constraint/i.test(msg)) {
+      throw new BillingConfigError(
+        'Skema billing_orders di Supabase perlu diperbarui agar mendukung qris_manual. Jalankan ulang migrasi 0002_billing_and_byok.sql di Supabase SQL Editor.',
+      );
+    }
+    if (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      code === '42703' ||
+      /billing_orders|schema cache|does not exist/i.test(msg)
+    ) {
+      throw new BillingConfigError(
+        'Tabel pembayaran belum aktif di Supabase. Jalankan migrasi supabase/migrations/0002_billing_and_byok.sql di Supabase SQL Editor lalu coba lagi.',
+      );
+    }
     throw insertError ?? new Error('Gagal menyimpan pesanan pembayaran.');
   }
 

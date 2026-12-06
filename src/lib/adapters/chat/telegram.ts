@@ -819,6 +819,14 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
       return;
     }
 
+    const startLinkMatch = /^\/start(?:@\S+)?\s+link_([A-Za-z0-9]+)$/i.exec(
+      rawText,
+    );
+    if (startLinkMatch) {
+      await handleLinkCommand(chatId, telegramUserId, startLinkMatch[1]);
+      return;
+    }
+
     const creator = await deps.findCreatorByTelegramId(telegramUserId);
     const isStartCommand = /^\/start(?:@\S+)?(?:\s+.*)?$/i.test(rawText);
 

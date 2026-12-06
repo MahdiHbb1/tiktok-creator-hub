@@ -12,19 +12,19 @@ const baseProps: IconProps = {
   'aria-hidden': true,
 };
 
-/** Minimal studio brand mark (dark squircle + crimson play bar) for auth headers. */
-export function BrandMark({ className = 'h-8 w-8' }: { className?: string }) {
+/** Architectural Aperture Frame C + crimson play facet matching PWA icon.svg. */
+export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-[10px] bg-[#18181B] text-white shadow-[0_1px_2px_rgba(24,24,27,0.22),inset_0_1px_0_rgba(255,255,255,0.12)] ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[24%] bg-[#111114] shadow-[0_2px_6px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.14)] ${className}`}
     >
-      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
-        <rect x="4" y="5" width="3.2" height="14" rx="1.6" fill="#E11D48" />
+      <svg viewBox="0 0 256 256" className="h-full w-full" fill="none">
         <path
-          d="M10.5 6.4c0-.95 1.05-1.52 1.85-1.01l7.1 4.55a1.2 1.2 0 0 1 0 2.02l-7.1 4.55c-.8.51-1.85-.06-1.85-1.01V6.4Z"
-          fill="currentColor"
+          d="M52 80C52 64.536 64.536 52 80 52H154L132 90H90V166H132L154 204H80C64.536 204 52 191.464 52 176V80Z"
+          fill="#FFFFFF"
         />
+        <path d="M144 94L203 128L144 162V94Z" fill="#E11D48" />
       </svg>
     </span>
   );

@@ -181,17 +181,17 @@ export function Gate1ScriptReview({
   return (
     <section
       aria-label="Tinjau Naskah Gate 1"
-      className="surface-card space-y-4 rounded-[20px] p-5"
+      className="surface-card space-y-4 rounded-[24px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
           Tahap 1 · Cek Naskah & Caption
         </span>
-        <h2 className="text-lg font-bold text-[#18181B]">
+        <h2 className="text-lg font-bold text-[#111827]">
           Sesuaikan Draf Sebelum Produksi
         </h2>
-        <p className="text-xs leading-relaxed text-[#57534E]">
-          Perbaiki kalimat hook, isi naskah, dan caption agar terdengar paling pas dengan gaya bicara Anda.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Perbaiki hook pembuka, isi naskah, dan caption agar terdengar alami saat diucapkan.
         </p>
       </div>
 
@@ -208,7 +208,7 @@ export function Gate1ScriptReview({
         <div className="space-y-1.5">
           <label
             htmlFor="gate1-title"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Judul Proyek
           </label>
@@ -219,14 +219,14 @@ export function Gate1ScriptReview({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Judul singkat agar mudah dicari"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#18181B]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="gate1-hook"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Hook 3 Detik Pertama
           </label>
@@ -237,14 +237,14 @@ export function Gate1ScriptReview({
             value={hookText}
             onChange={(e) => setHookText(e.target.value)}
             placeholder="Kalimat pembuka yang langsung menarik perhatian"
-            className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm leading-relaxed text-[#18181B]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="gate1-script"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             {mode === 'vlog_affiliate' ? 'Naskah Panduan Bicara' : 'Naskah Narasi'}
           </label>
@@ -255,7 +255,7 @@ export function Gate1ScriptReview({
             value={voiceoverScript}
             onChange={(e) => setVoiceoverScript(e.target.value)}
             placeholder="Tulis naskah singkat dan alami di sini..."
-            className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm leading-relaxed text-[#18181B]"
+            className="studio-input"
           />
         </div>
 
@@ -263,7 +263,7 @@ export function Gate1ScriptReview({
           <div className="space-y-1.5">
             <label
               htmlFor="gate1-talking-points"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Poin Teleprompter (1 baris per poin)
             </label>
@@ -273,7 +273,7 @@ export function Gate1ScriptReview({
               value={talkingPointsText}
               onChange={(e) => setTalkingPointsText(e.target.value)}
               placeholder={'Sapa penonton dengan santai\nTunjukkan keunggulan utama produk\nAjak cek keranjang kuning'}
-              className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm leading-relaxed text-[#18181B]"
+              className="studio-input"
             />
           </div>
         ) : null}
@@ -281,7 +281,7 @@ export function Gate1ScriptReview({
         <div className="space-y-1.5">
           <label
             htmlFor="gate1-caption"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Caption TikTok (bersih untuk disalin)
           </label>
@@ -292,14 +292,14 @@ export function Gate1ScriptReview({
             value={captionText}
             onChange={(e) => setCaptionText(e.target.value)}
             placeholder="Caption menarik untuk audiens TikTok"
-            className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm leading-relaxed text-[#18181B]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="gate1-hashtags"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Hashtag
           </label>
@@ -309,7 +309,7 @@ export function Gate1ScriptReview({
             value={hashtagsText}
             onChange={(e) => setHashtagsText(e.target.value)}
             placeholder="#racuntiktok #promo #tips"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#18181B]"
+            className="studio-input"
           />
         </div>
 
@@ -317,9 +317,9 @@ export function Gate1ScriptReview({
           <div className="space-y-1.5">
             <label
               htmlFor="gate1-sound-note"
-              className="block text-xs font-medium text-[#57534E]"
+              className="block text-xs font-semibold text-[#475569]"
             >
-              Catatan Sound (internal, tidak ikut tercopy)
+              Catatan Sound (internal, tidak ikut tersalin)
             </label>
             <input
               id="gate1-sound-note"
@@ -328,14 +328,14 @@ export function Gate1ScriptReview({
               value={soundNote}
               onChange={(e) => setSoundNote(e.target.value)}
               placeholder="Contoh: Pakai sound santai / upbeat"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B]"
+              className="studio-input text-sm"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="gate1-product-note"
-              className="block text-xs font-medium text-[#57534E]"
+              className="block text-xs font-semibold text-[#475569]"
             >
               Catatan Keranjang Kuning (internal)
             </label>
@@ -346,15 +346,15 @@ export function Gate1ScriptReview({
               value={productLinkNote}
               onChange={(e) => setProductLinkNote(e.target.value)}
               placeholder="Contoh: Tautkan etalase no. 2"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm text-[#18181B]"
+              className="studio-input text-sm"
             />
           </div>
         </div>
       </div>
 
       {mode === 'product_promo' ? (
-        <fieldset className="space-y-2 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
-          <legend className="px-1 text-xs font-bold text-[#18181B]">
+        <fieldset className="space-y-2 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
+          <legend className="px-1 text-xs font-bold text-[#111827]">
             Pilihan Suara Video Promo Produk
           </legend>
           <div className="space-y-2">
@@ -365,10 +365,10 @@ export function Gate1ScriptReview({
                 <label
                   key={opt.value}
                   htmlFor={inputId}
-                  className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl border p-3 ${
+                  className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[14px] border p-3 ${
                     checked
-                      ? 'border-[#18181B] bg-white ring-1 ring-[#18181B]/10'
-                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
+                      ? 'border-[#111827] bg-white ring-1 ring-[#111827]/10'
+                      : 'border-slate-200 bg-white/85 hover:border-slate-300'
                   }`}
                 >
                   <input
@@ -381,10 +381,10 @@ export function Gate1ScriptReview({
                     className="mt-0.5 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-semibold text-[#18181B]">
+                    <span className="block text-sm font-semibold text-[#111827]">
                       {opt.label}
                     </span>
-                    <span className="block text-xs text-[#57534E]">
+                    <span className="block text-xs leading-relaxed text-[#475569]">
                       {opt.hint}
                     </span>
                   </span>
@@ -402,7 +402,7 @@ export function Gate1ScriptReview({
               type="button"
               disabled={submitting || savingDraft}
               onClick={() => void handleApprove('script_only')}
-              className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#18181B] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6] disabled:opacity-60"
+              className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-[14px] border border-[#111827] bg-white px-4 py-3 text-sm font-semibold text-[#111827] hover:bg-[#F4F6FA] disabled:opacity-60"
             >
               <DocumentTextIcon className="h-4 w-4" />
               <span>{submitting ? 'Memproses...' : 'Script & Caption Saja'}</span>
@@ -411,7 +411,7 @@ export function Gate1ScriptReview({
               type="button"
               disabled={submitting || savingDraft}
               onClick={() => void handleApprove('upload_vlog')}
-              className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+              className="pressable cta-primary inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-[14px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
             >
               <VideoCameraIcon className="h-4 w-4" />
               <span>{submitting ? 'Memproses...' : 'Unggah Video Vlog'}</span>
@@ -422,7 +422,7 @@ export function Gate1ScriptReview({
             type="button"
             disabled={submitting || savingDraft}
             onClick={() => void handleApprove()}
-            className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
+            className="pressable cta-primary inline-flex min-h-[50px] w-full items-center justify-center gap-1.5 rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
           >
             <CheckIcon className="h-4 w-4" />
             <span>
@@ -438,7 +438,7 @@ export function Gate1ScriptReview({
             type="button"
             disabled={submitting || savingDraft}
             onClick={() => void handleSave()}
-            className="pressable min-h-[44px] w-full rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] px-4 py-2.5 text-xs font-semibold text-[#57534E] hover:text-[#18181B] disabled:opacity-60"
+            className="pressable min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-[#475569] hover:text-[#111827] disabled:opacity-60"
           >
             {savingDraft ? 'Menyimpan perubahan...' : 'Simpan Perubahan Draf'}
           </button>

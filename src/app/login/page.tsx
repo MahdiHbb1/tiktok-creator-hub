@@ -66,31 +66,36 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-[calc(100dvh-4rem)] flex-col justify-center py-6">
-      <header className="mb-6 space-y-3">
-        <div className="flex items-center gap-2.5">
-          <BrandMark className="h-9 w-9" />
-          <span className="text-sm font-bold tracking-tight text-[#18181B]">
-            TikTok Creator Hub
-          </span>
+      <header className="glass-hero mb-5 space-y-3.5 rounded-[26px] p-5">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-11 w-11" />
+          <div className="min-w-0">
+            <p className="text-base font-bold tracking-tight text-[#111827]">
+              TikTok Creator Hub
+            </p>
+            <p className="text-xs font-medium text-[#475569]">
+              Studio produksi video harian
+            </p>
+          </div>
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
             Masuk ke Studio Anda
           </h1>
-          <p className="text-sm leading-relaxed text-[#57534E]">
-            Kelola ide video, galeri aset produk, dan jadwal tayang TikTok dari satu tempat.
+          <p className="text-sm leading-relaxed text-[#475569]">
+            Kelola ide video, galeri foto produk, dan jadwal tayang TikTok dari satu tempat.
           </p>
         </div>
       </header>
 
       <form
         onSubmit={handleSubmit}
-        className="surface-card space-y-4 rounded-[20px] p-5"
+        className="surface-card space-y-4 rounded-[24px] p-5"
       >
         <div className="space-y-1.5">
           <label
             htmlFor="login-email"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Email
           </label>
@@ -106,14 +111,14 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@contoh.com"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="login-password"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Kata Sandi
           </label>
@@ -126,7 +131,7 @@ export default function LoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Masukkan kata sandi"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E]"
+            className="studio-input"
           />
         </div>
 
@@ -142,24 +147,24 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={loading}
-          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable cta-primary min-h-[50px] w-full rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {loading ? 'Memproses...' : 'Masuk'}
         </button>
       </form>
 
-      <div className="mt-5 space-y-3 text-center text-sm text-[#57534E]">
+      <div className="mt-5 space-y-3 text-center text-sm text-[#475569]">
         <p>
           Belum punya akun?{' '}
           <Link
             href="/signup"
-            className="font-semibold text-[#18181B] underline decoration-[#D6D3D1] underline-offset-4 hover:decoration-[#18181B]"
+            className="font-semibold text-[#111827] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
           >
             Daftar dengan kode undangan
           </Link>
         </p>
-        <p className="text-xs leading-relaxed text-[#78716C]">
-          Sudah menghubungkan Telegram? Anda juga bisa langsung membuka tautan cepat yang dikirim oleh bot Telegram.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Sudah menghubungkan Telegram? Anda dapat masuk langsung lewat tautan cepat dari bot Telegram.
         </p>
       </div>
     </div>

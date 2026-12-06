@@ -217,15 +217,15 @@ export function SceneStoryboardPanel({
       className="surface-card space-y-4 rounded-[24px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
           Tahap 2 · Storyboard & Visual
         </span>
-        <h2 className="text-lg font-bold text-[#18181B]">
+        <h2 className="text-lg font-bold text-[#111827]">
           Cek Teks Layar & Urutan Adegan
         </h2>
-        <p className="text-xs leading-relaxed text-[#57534E]">
+        <p className="text-xs leading-relaxed text-[#475569]">
           {mode === 'product_promo'
-            ? 'Semua foto produk dikunci dari Galeri Aset asli Anda (Product-Lock) agar tampilan produk tetap akurat.'
+            ? 'Foto produk dikunci dari Galeri Aset asli Anda (Product-Lock) agar tampilan produk tetap akurat.'
             : 'Periksa teks di layar dan gambar tiap adegan sebelum merender video 9:16.'}
         </p>
       </div>
@@ -285,13 +285,13 @@ export function SceneStoryboardPanel({
                       {badge.label}
                     </span>
                   </div>
-                  <span className="font-mono-nums text-xs font-medium text-[#78716C]">
+                  <span className="font-mono-nums text-xs font-medium text-[#475569]">
                     {scene.duration_sec} dtk
                   </span>
                 </div>
 
                 {linkedAsset?.signedUrl ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-[#E7E5E4] bg-white p-2.5">
+                  <div className="flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={linkedAsset.signedUrl}
@@ -299,10 +299,10 @@ export function SceneStoryboardPanel({
                       className="media-frame h-14 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[#18181B]">
+                      <p className="truncate text-xs font-semibold text-[#111827]">
                         {linkedAsset.label}
                       </p>
-                      <p className="text-[11px] text-[#57534E]">
+                      <p className="text-xs text-[#475569]">
                         Foto produk terikat ke adegan ini
                       </p>
                     </div>
@@ -310,7 +310,7 @@ export function SceneStoryboardPanel({
                 ) : null}
 
                 {scene.visual_type === 'ai_image' && scene.generated_media_url ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-[#E7E5E4] bg-white p-2.5">
+                  <div className="flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={scene.generated_media_url}
@@ -318,10 +318,10 @@ export function SceneStoryboardPanel({
                       className="media-frame h-20 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#18181B]">
+                      <p className="text-xs font-semibold text-[#111827]">
                         Pratinjau Gambar AI
                       </p>
-                      <p className="text-[11px] text-[#57534E]">
+                      <p className="text-xs text-[#475569]">
                         Ketuk &ldquo;Buat Ulang Gambar&rdquo; jika ingin variasi lain.
                       </p>
                     </div>
@@ -329,8 +329,8 @@ export function SceneStoryboardPanel({
                 ) : null}
 
                 {scene.narration_text ? (
-                  <p className="text-xs leading-relaxed text-[#57534E]">
-                    <strong className="text-[#18181B]">Narasi:</strong>{' '}
+                  <p className="text-xs leading-relaxed text-[#475569]">
+                    <strong className="text-[#111827]">Narasi:</strong>{' '}
                     {scene.narration_text}
                   </p>
                 ) : null}
@@ -338,7 +338,7 @@ export function SceneStoryboardPanel({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`scene-overlay-${scene.id}`}
-                    className="block text-xs font-semibold text-[#18181B]"
+                    className="block text-xs font-semibold text-[#111827]"
                   >
                     Teks di Layar (Overlay)
                   </label>
@@ -351,14 +351,14 @@ export function SceneStoryboardPanel({
                       updateDraft(scene.id, { on_screen_text: e.target.value })
                     }
                     placeholder="Teks singkat yang tampil di video"
-                    className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="studio-input"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`scene-motion-${scene.id}`}
-                    className="block text-xs font-semibold text-[#18181B]"
+                    className="block text-xs font-semibold text-[#111827]"
                   >
                     Efek Gerakan Kamera
                   </label>
@@ -370,7 +370,7 @@ export function SceneStoryboardPanel({
                         motion_preset: e.target.value as MotionPresetValue,
                       })
                     }
-                    className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                    className="studio-input"
                   >
                     {MOTION_PRESET_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -384,7 +384,7 @@ export function SceneStoryboardPanel({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`scene-prompt-${scene.id}`}
-                      className="block text-xs font-semibold text-[#18181B]"
+                      className="block text-xs font-semibold text-[#111827]"
                     >
                       Arahan Gambar AI
                     </label>
@@ -396,9 +396,9 @@ export function SceneStoryboardPanel({
                       onChange={(e) =>
                         updateDraft(scene.id, { visual_prompt: e.target.value })
                       }
-                      className="w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-xs leading-relaxed text-[#18181B]"
+                      className="studio-input text-xs leading-relaxed"
                     />
-                    <p className="text-[11px] text-[#78716C]">
+                    <p className="text-xs text-[#475569]">
                       {scene.generated_media_path
                         ? 'Gambar AI sudah tersedia untuk adegan ini.'
                         : 'Gambar AI belum dibuat untuk adegan ini.'}
@@ -411,7 +411,7 @@ export function SceneStoryboardPanel({
                     type="button"
                     disabled={isSaving || isRegenerating}
                     onClick={() => void handleSaveScene(scene)}
-                    className="pressable min-h-[44px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-3.5 py-2 text-xs font-semibold text-[#18181B] hover:bg-stone-50 disabled:opacity-60"
+                    className="pressable min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-slate-50 disabled:opacity-60"
                   >
                     {isSaving ? 'Menyimpan...' : 'Simpan Adegan'}
                   </button>

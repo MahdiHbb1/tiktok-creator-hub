@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { BrandMark } from '@/components/Icons';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
 import {
   apiFetch,
@@ -178,40 +179,45 @@ export default function OnboardingPage() {
   if (loading) {
     return (
       <div className="space-y-4 py-8">
-        <div className="h-6 w-40 animate-pulse rounded-lg bg-[#E7E5E4]" />
-        <div className="h-40 animate-pulse rounded-2xl bg-white" />
+        <div className="glass-hero h-28 animate-pulse rounded-[24px]" />
+        <div className="h-44 animate-pulse rounded-[24px] bg-white/80" />
       </div>
     );
   }
 
   return (
     <div className="space-y-5 py-2">
-      <header className="space-y-2.5">
+      <header className="glass-hero space-y-3 rounded-[24px] p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="tabular-nums text-xs font-semibold text-[#57534E]">
-            Langkah {step} dari 3
-          </span>
+          <div className="flex items-center gap-2.5">
+            <BrandMark className="h-9 w-9" />
+            <span className="tabular-nums text-xs font-semibold text-[#475569]">
+              Langkah {step} dari 3
+            </span>
+          </div>
           {alreadyCompleted ? (
             <Link
               href="/"
-              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#57534E] hover:text-[#18181B]"
+              className="pressable inline-flex min-h-[44px] items-center rounded-xl px-2.5 text-xs font-semibold text-[#475569] hover:text-[#111827]"
             >
               Kembali ke Beranda
             </Link>
           ) : null}
         </div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
-          Kenali Gaya Konten Anda
-        </h1>
-        <p className="text-sm leading-relaxed text-[#57534E]">
-          Isi panduan singkat ini sekali saja agar ide naskah dan suara video selalu cocok dengan ciri khas akun Anda.
-        </p>
-        <div className="grid grid-cols-3 gap-2 pt-1" aria-hidden="true">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+            Kenali Gaya Konten Anda
+          </h1>
+          <p className="text-sm leading-relaxed text-[#475569]">
+            Isi panduan singkat ini sekali saja agar ide naskah dan suara video selalu cocok dengan ciri khas akun Anda.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 pt-0.5" aria-hidden="true">
           {[1, 2, 3].map((idx) => (
             <div
               key={idx}
               className={`h-1.5 rounded-full transition-colors duration-200 ${
-                idx <= step ? 'bg-[#18181B]' : 'bg-[#E7E5E4]'
+                idx <= step ? 'bg-[#111827]' : 'bg-black/[0.08]'
               }`}
             />
           ))}
@@ -221,15 +227,15 @@ export default function OnboardingPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
         >
           {errorMsg}
         </div>
       ) : null}
 
       {step === 1 ? (
-        <section className="surface-card space-y-4 rounded-[20px] p-5">
-          <h2 className="text-base font-bold text-[#18181B]">
+        <section className="surface-card space-y-4 rounded-[24px] p-5">
+          <h2 className="text-base font-bold text-[#111827]">
             1. Profil & Gaya Bahasa
           </h2>
 
@@ -238,7 +244,7 @@ export default function OnboardingPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="ob-display-name"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Nama Tampilan Kreator
             </label>
@@ -249,14 +255,14 @@ export default function OnboardingPage() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Contoh: Studio Kreatif Rasa"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ob-niche"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Topik / Bidang Konten Utama
             </label>
@@ -267,14 +273,14 @@ export default function OnboardingPage() {
               value={niche}
               onChange={(e) => setNiche(e.target.value)}
               placeholder="Contoh: Kuliner rumahan, skincare harian, alat rumah tangga"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ob-audience"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Penonton Utama yang Dituju
             </label>
@@ -285,14 +291,14 @@ export default function OnboardingPage() {
               value={targetAudience}
               onChange={(e) => setTargetAudience(e.target.value)}
               placeholder="Contoh: Ibu muda, anak kos, atau pekerja kantoran"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <div className="space-y-2">
             <label
               htmlFor="ob-tone"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Gaya Bicara di Video
             </label>
@@ -304,10 +310,10 @@ export default function OnboardingPage() {
                     key={preset}
                     type="button"
                     onClick={() => setTone(preset)}
-                    className={`pressable min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-medium ${
+                    className={`pressable min-h-[44px] rounded-xl border px-3 py-2 text-left text-xs font-semibold ${
                       selected
-                        ? 'border-[#18181B] bg-[#18181B] text-white'
-                        : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E] hover:border-[#D6D3D1]'
+                        ? 'border-[#111827] bg-[#111827] text-white'
+                        : 'border-slate-200 bg-[#F4F6FA] text-[#475569] hover:border-slate-300'
                     }`}
                   >
                     {preset}
@@ -322,14 +328,14 @@ export default function OnboardingPage() {
               value={tone}
               onChange={(e) => setTone(e.target.value)}
               placeholder="Atau tulis gaya bicara Anda sendiri"
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ob-samples"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Contoh Caption atau Kalimat Pembuka Favorit (opsional)
             </label>
@@ -339,14 +345,14 @@ export default function OnboardingPage() {
               value={sampleText}
               onChange={(e) => setSampleText(e.target.value)}
               placeholder="Tulis 1-3 contoh kalimat pembuka atau caption yang biasa Anda pakai (satu per baris)"
-              className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="ob-notes"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Catatan Khusus atau Pantangan Kata (opsional)
             </label>
@@ -357,14 +363,14 @@ export default function OnboardingPage() {
               value={rawNotes}
               onChange={(e) => setRawNotes(e.target.value)}
               placeholder="Contoh: Selalu tutup dengan ajakan cek keranjang kiri bawah, hindari bahasa terlalu kaku."
-              className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+              className="studio-input"
             />
           </div>
 
           <button
             type="button"
             onClick={handleNextFromStep1}
-            className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C]"
+            className="pressable cta-primary min-h-[50px] w-full rounded-[16px] px-4 py-3 text-sm font-bold text-white"
           >
             Lanjut ke Langkah 2
           </button>
@@ -372,23 +378,23 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 2 ? (
-        <section className="surface-card space-y-5 rounded-[20px] p-5">
-          <h2 className="text-base font-bold text-[#18181B]">
+        <section className="surface-card space-y-5 rounded-[24px] p-5">
+          <h2 className="text-base font-bold text-[#111827]">
             2. Mode Video & Jadwal Ringkasan
           </h2>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-[#18181B]">
+            <legend className="text-sm font-semibold text-[#111827]">
               Jenis Konten Utama
             </legend>
             <div className="space-y-2">
               {CREATOR_MODE_OPTIONS.map((opt) => (
                 <label
                   key={opt.value}
-                  className={`pressable flex min-h-[56px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 ${
+                  className={`pressable flex min-h-[56px] cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 ${
                     defaultMode === opt.value
-                      ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
-                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
+                      ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
                   <input
@@ -407,10 +413,10 @@ export default function OnboardingPage() {
                     className="mt-1 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-semibold text-[#18181B]">
+                    <span className="block text-sm font-semibold text-[#111827]">
                       {opt.label}
                     </span>
-                    <span className="block text-xs text-[#57534E]">
+                    <span className="block text-xs leading-relaxed text-[#475569]">
                       {opt.description}
                     </span>
                   </span>
@@ -420,17 +426,17 @@ export default function OnboardingPage() {
           </fieldset>
 
           <fieldset className="space-y-2">
-            <legend className="text-sm font-medium text-[#18181B]">
+            <legend className="text-sm font-semibold text-[#111827]">
               Pilihan Suara Default
             </legend>
             <div className="space-y-2">
               {AUDIO_MODE_OPTIONS.map((opt) => (
                 <label
                   key={opt.value}
-                  className={`pressable flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 ${
+                  className={`pressable flex min-h-[52px] cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 ${
                     defaultAudioMode === opt.value
-                      ? 'border-[#18181B] bg-[#FAF9F6] ring-1 ring-[#18181B]/10'
-                      : 'border-[#E7E5E4] bg-white hover:border-[#D6D3D1]'
+                      ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
                   <input
@@ -442,10 +448,10 @@ export default function OnboardingPage() {
                     className="mt-1 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-semibold text-[#18181B]">
+                    <span className="block text-sm font-semibold text-[#111827]">
                       {opt.label}
                     </span>
-                    <span className="block text-xs text-[#57534E]">
+                    <span className="block text-xs leading-relaxed text-[#475569]">
                       {opt.description}
                     </span>
                   </span>
@@ -458,7 +464,7 @@ export default function OnboardingPage() {
             <div className="space-y-1.5">
               <label
                 htmlFor="ob-brief-time"
-                className="block text-sm font-medium text-[#18181B]"
+                className="block text-sm font-semibold text-[#111827]"
               >
                 Jam Ide Harian
               </label>
@@ -467,14 +473,14 @@ export default function OnboardingPage() {
                 type="time"
                 value={dailyBriefTime}
                 onChange={(e) => setDailyBriefTime(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+                className="studio-input px-3 py-2"
               />
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="ob-timezone"
-                className="block text-sm font-medium text-[#18181B]"
+                className="block text-sm font-semibold text-[#111827]"
               >
                 Zona Waktu
               </label>
@@ -482,7 +488,7 @@ export default function OnboardingPage() {
                 id="ob-timezone"
                 value={timezone}
                 onChange={(e) => setTimezone(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+                className="studio-input px-3 py-2"
               >
                 {TIMEZONE_OPTIONS.map((tz) => (
                   <option key={tz.value} value={tz.value}>
@@ -500,7 +506,7 @@ export default function OnboardingPage() {
                 setErrorMsg(null);
                 setStep(1);
               }}
-              className="pressable min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
+              className="pressable min-h-[48px] flex-1 rounded-[14px] border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[#111827] hover:bg-[#F4F6FA]"
             >
               Kembali
             </button>
@@ -510,7 +516,7 @@ export default function OnboardingPage() {
                 setErrorMsg(null);
                 setStep(3);
               }}
-              className="pressable min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C]"
+              className="pressable cta-primary min-h-[48px] flex-1 rounded-[14px] px-4 py-3 text-sm font-bold text-white"
             >
               Lanjut ke Langkah 3
             </button>
@@ -519,38 +525,38 @@ export default function OnboardingPage() {
       ) : null}
 
       {step === 3 ? (
-        <section className="surface-card space-y-4 rounded-[20px] p-5">
-          <h2 className="text-base font-bold text-[#18181B]">
+        <section className="surface-card space-y-4 rounded-[24px] p-5">
+          <h2 className="text-base font-bold text-[#111827]">
             3. Privasi & Konfirmasi Akhir
           </h2>
 
           <PrivacyNotice />
 
-          <div className="rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5 text-xs space-y-1.5 text-[#57534E]">
-            <p className="font-semibold text-[#18181B]">Ringkasan Pilihan Anda</p>
+          <div className="space-y-1.5 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3.5 text-xs text-[#475569]">
+            <p className="font-semibold text-[#111827]">Ringkasan Pilihan Anda</p>
             <p>
-              Nama: <strong className="text-[#18181B]">{displayName}</strong>
+              Nama: <strong className="text-[#111827]">{displayName}</strong>
             </p>
             {niche ? (
               <p>
-                Topik: <strong className="text-[#18181B]">{niche}</strong>
+                Topik: <strong className="text-[#111827]">{niche}</strong>
               </p>
             ) : null}
             <p>
               Mode utama:{' '}
-              <strong className="text-[#18181B]">
+              <strong className="text-[#111827]">
                 {getModeLabel(defaultMode)}
               </strong>
             </p>
             <p>
               Jadwal ide harian:{' '}
-              <strong className="text-[#18181B]">
+              <strong className="text-[#111827]">
                 {dailyBriefTime} ({timezone})
               </strong>
             </p>
           </div>
 
-          <label className="flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
+          <label className="flex min-h-[52px] cursor-pointer items-start gap-3 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
             <input
               type="checkbox"
               checked={allowAdminAssist}
@@ -558,14 +564,14 @@ export default function OnboardingPage() {
               onChange={(e) => setAllowAdminAssist(e.target.checked)}
               className="mt-1 h-4 w-4 accent-[#E11D48]"
             />
-            <span className="space-y-0.5 text-xs">
-              <span className="block font-semibold text-[#18181B]">
+            <span className="space-y-0.5 text-xs leading-relaxed">
+              <span className="block font-semibold text-[#111827]">
                 Izinkan Bantuan Admin (opsional)
               </span>
-              <span className="block text-[#57534E]">
+              <span className="block text-[#475569]">
                 {isAdminAssist
                   ? 'Hanya pemilik akun yang dapat mengubah izin ini.'
-                  : 'Admin dapat membantu merapikan draf & aset atas izin Anda, namun tombol publish tetap terkunci untuk Anda sendiri.'}
+                  : 'Admin hanya dapat membantu merapikan draf dan aset atas izin Anda, sementara tombol publish tetap terkunci.'}
               </span>
             </span>
           </label>
@@ -575,7 +581,7 @@ export default function OnboardingPage() {
               type="button"
               onClick={() => setStep(2)}
               disabled={saving}
-              className="pressable min-h-[48px] flex-1 rounded-xl border border-[#D6D3D1] bg-white px-4 py-3 text-sm font-semibold text-[#18181B] hover:bg-[#FAF9F6] disabled:opacity-60"
+              className="pressable min-h-[48px] flex-1 rounded-[14px] border border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-[#111827] hover:bg-[#F4F6FA] disabled:opacity-60"
             >
               Kembali
             </button>
@@ -583,7 +589,7 @@ export default function OnboardingPage() {
               type="button"
               onClick={handleFinish}
               disabled={saving}
-              className="pressable min-h-[48px] flex-1 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+              className="pressable cta-primary min-h-[48px] flex-1 rounded-[14px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
             >
               {saving ? 'Menyimpan...' : 'Simpan & Masuk Beranda'}
             </button>

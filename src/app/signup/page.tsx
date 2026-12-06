@@ -72,19 +72,24 @@ export default function SignupPage() {
 
   return (
     <div className="space-y-5 py-4">
-      <header className="space-y-3">
-        <div className="flex items-center gap-2.5">
-          <BrandMark className="h-9 w-9" />
-          <span className="text-sm font-bold tracking-tight text-[#18181B]">
-            TikTok Creator Hub
-          </span>
+      <header className="glass-hero space-y-3.5 rounded-[26px] p-5">
+        <div className="flex items-center gap-3">
+          <BrandMark className="h-11 w-11" />
+          <div className="min-w-0">
+            <p className="text-base font-bold tracking-tight text-[#111827]">
+              TikTok Creator Hub
+            </p>
+            <p className="text-xs font-medium text-[#475569]">
+              Studio produksi video harian
+            </p>
+          </div>
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
             Buat Akun Kreator
           </h1>
-          <p className="text-sm leading-relaxed text-[#57534E]">
-            Masukkan kode undangan untuk menyiapkan profil dan gaya konten Anda.
+          <p className="text-sm leading-relaxed text-[#475569]">
+            Masukkan kode undangan untuk menyiapkan profil dan gaya naskah Anda.
           </p>
         </div>
       </header>
@@ -93,12 +98,12 @@ export default function SignupPage() {
 
       <form
         onSubmit={handleSubmit}
-        className="surface-card space-y-4 rounded-[20px] p-5"
+        className="surface-card space-y-4 rounded-[24px] p-5"
       >
         <div className="space-y-1.5">
           <label
             htmlFor="signup-display-name"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Nama Tampilan Kreator
           </label>
@@ -111,14 +116,14 @@ export default function SignupPage() {
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Contoh: Dapur Kreasi Nusantara"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="signup-email"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Email
           </label>
@@ -134,14 +139,14 @@ export default function SignupPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="nama@contoh.com"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="signup-password"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Kata Sandi (minimal 8 karakter)
           </label>
@@ -155,14 +160,14 @@ export default function SignupPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Minimal 8 karakter"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E]"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="signup-invite-code"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Kode Undangan
           </label>
@@ -176,7 +181,7 @@ export default function SignupPage() {
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
             placeholder="Masukkan kode undangan"
-            className="font-mono-nums min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm uppercase tracking-wider text-[#18181B] placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-[#A8A29E]"
+            className="studio-input font-mono-nums uppercase tracking-wider placeholder:font-sans placeholder:normal-case placeholder:tracking-normal"
           />
         </div>
 
@@ -192,17 +197,17 @@ export default function SignupPage() {
         <button
           type="submit"
           disabled={loading}
-          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable cta-primary min-h-[50px] w-full rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {loading ? 'Mendaftarkan akun...' : 'Daftar & Lanjut'}
         </button>
       </form>
 
-      <p className="text-center text-sm text-[#57534E]">
+      <p className="text-center text-sm text-[#475569]">
         Sudah punya akun?{' '}
         <Link
           href="/login"
-          className="font-semibold text-[#18181B] underline decoration-[#D6D3D1] underline-offset-4 hover:decoration-[#18181B]"
+          className="font-semibold text-[#111827] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
         >
           Masuk di sini
         </Link>

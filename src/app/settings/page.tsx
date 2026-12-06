@@ -506,27 +506,27 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-12 animate-pulse rounded-2xl bg-white" />
-        <div className="h-56 animate-pulse rounded-2xl bg-white" />
+        <div className="glass-hero h-20 animate-pulse rounded-[24px]" />
+        <div className="h-56 animate-pulse rounded-[24px] bg-white/80" />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+      <header className="glass-hero space-y-1 rounded-[24px] p-4">
+        <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
           Gaya Konten & Integrasi
         </h1>
-        <p className="text-sm leading-relaxed text-[#57534E]">
-          Atur karakter naskah, sambungkan Telegram, Buffer, dan izin bantuan admin.
+        <p className="text-sm leading-relaxed text-[#475569]">
+          Atur gaya naskah, sambungkan Telegram dan Buffer, serta kelola izin bantuan admin.
         </p>
       </header>
 
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
         >
           {errorMsg}
         </div>
@@ -535,7 +535,7 @@ export default function SettingsPage() {
       {successMsg ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
         >
           {successMsg}
         </div>
@@ -544,15 +544,15 @@ export default function SettingsPage() {
       {/* 1. Profil & Creator DNA */}
       <form
         onSubmit={handleSaveProfile}
-        className="surface-card space-y-4 rounded-[20px] p-5"
+        className="surface-card space-y-4 rounded-[24px] p-5"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#18181B]">
+          <h2 className="text-base font-bold text-[#111827]">
             Profil & Panduan Gaya Konten
           </h2>
           <Link
             href="/onboarding"
-            className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#57534E] hover:text-[#18181B]"
+            className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#475569] hover:text-[#111827]"
           >
             Panduan Ulang
           </Link>
@@ -561,7 +561,7 @@ export default function SettingsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="set-display-name"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Nama Tampilan
           </label>
@@ -571,7 +571,7 @@ export default function SettingsPage() {
             maxLength={80}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm"
+            className="studio-input"
           />
         </div>
 
@@ -579,7 +579,7 @@ export default function SettingsPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="set-default-mode"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Mode Video Default
             </label>
@@ -589,7 +589,7 @@ export default function SettingsPage() {
               onChange={(e) =>
                 setDefaultMode(e.target.value as CreatorModeValue)
               }
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+              className="studio-input"
             >
               {CREATOR_MODE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -602,7 +602,7 @@ export default function SettingsPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="set-audio-mode"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Suara Default
             </label>
@@ -612,7 +612,7 @@ export default function SettingsPage() {
               onChange={(e) =>
                 setDefaultAudioMode(e.target.value as AudioModeValue)
               }
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+              className="studio-input"
             >
               {AUDIO_MODE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -626,7 +626,7 @@ export default function SettingsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="set-voice-id"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Pilihan Suara AI Indonesia
           </label>
@@ -634,7 +634,7 @@ export default function SettingsPage() {
             id="set-voice-id"
             value={voiceId}
             onChange={(e) => setVoiceId(e.target.value)}
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+            className="studio-input"
           >
             {VOICE_OPTIONS.map((v) => (
               <option key={v.value} value={v.value}>
@@ -648,7 +648,7 @@ export default function SettingsPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="set-brief-time"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Jam Ringkasan Pagi
             </label>
@@ -657,14 +657,14 @@ export default function SettingsPage() {
               type="time"
               value={dailyBriefTime}
               onChange={(e) => setDailyBriefTime(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+              className="studio-input px-3 py-2"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="set-timezone"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Zona Waktu
             </label>
@@ -672,7 +672,7 @@ export default function SettingsPage() {
               id="set-timezone"
               value={timezone}
               onChange={(e) => setTimezone(e.target.value)}
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+              className="studio-input px-3 py-2"
             >
               {TIMEZONE_OPTIONS.map((tz) => (
                 <option key={tz.value} value={tz.value}>
@@ -686,7 +686,7 @@ export default function SettingsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="set-dna"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Panduan Gaya & Karakteristik Konten
           </label>
@@ -696,14 +696,14 @@ export default function SettingsPage() {
             value={dnaMarkdown}
             onChange={(e) => setDnaMarkdown(e.target.value)}
             placeholder="Jelaskan topik, audiens, gaya bicara, dan ciri khas konten Anda..."
-            className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm leading-relaxed"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="set-sample"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Tambah Contoh Kalimat / Caption Baru (opsional)
           </label>
@@ -714,37 +714,37 @@ export default function SettingsPage() {
             value={sampleInput}
             onChange={(e) => setSampleInput(e.target.value)}
             placeholder="Tempel contoh kalimat pembuka atau caption yang ingin ditambahkan"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm"
+            className="studio-input"
           />
         </div>
 
         <button
           type="submit"
           disabled={savingProfile}
-          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable cta-primary min-h-[50px] w-full rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {savingProfile ? 'Menyimpan...' : 'Simpan Profil & Gaya'}
         </button>
       </form>
 
       {/* 2. Integrasi Telegram */}
-      <section className="surface-card space-y-3.5 rounded-[20px] p-5">
+      <section className="surface-card space-y-3.5 rounded-[24px] p-5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#18181B]">
+          <h2 className="text-base font-bold text-[#111827]">
             Integrasi Bot Telegram
           </h2>
           <span
-            className={`inline-flex rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+            className={`inline-flex rounded-lg border px-2.5 py-0.5 text-xs font-semibold ${
               profile?.telegram_linked
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E]'
+                : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
             }`}
           >
             {profile?.telegram_linked ? 'Terhubung' : 'Belum Terhubung'}
           </span>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#57534E]">
+        <p className="text-xs leading-relaxed text-[#475569]">
           Kirim ide video, rekaman suara, atau video pendek langsung lewat chat Telegram setelah akun terhubung.
         </p>
 
@@ -758,7 +758,7 @@ export default function SettingsPage() {
               type="button"
               onClick={handleGeneratePairing}
               disabled={pairingLoading}
-              className="pressable min-h-[44px] w-full rounded-xl bg-[#18181B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+              className="pressable min-h-[44px] w-full rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
             >
               {pairingLoading
                 ? 'Membuat kode...'
@@ -766,18 +766,18 @@ export default function SettingsPage() {
             </button>
 
             {pairing ? (
-              <div className="space-y-2 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
-                <p className="text-xs text-[#57534E]">
+              <div className="space-y-2 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
+                <p className="text-xs text-[#475569]">
                   Kirim pesan ini ke bot Telegram Anda dalam 10 menit:
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D6D3D1] bg-white px-3 py-1.5">
-                  <code className="font-mono-nums text-sm font-semibold tracking-wider text-[#18181B]">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5">
+                  <code className="font-mono-nums text-sm font-semibold tracking-wider text-[#111827]">
                     {pairing.command}
                   </code>
                   <button
                     type="button"
                     onClick={handleCopyCommand}
-                    className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#18181B] px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                    className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#111827] px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
                   >
                     {copiedCommand ? (
                       <CheckIcon className="h-3.5 w-3.5" />
@@ -787,7 +787,7 @@ export default function SettingsPage() {
                     <span>{copiedCommand ? 'Tersalin' : 'Salin'}</span>
                   </button>
                 </div>
-                <p className="tabular-nums text-[11px] text-[#78716C]">
+                <p className="tabular-nums text-xs text-[#475569]">
                   Berlaku hingga {formatShortDateTimeId(pairing.expiresAt)}
                 </p>
               </div>
@@ -797,24 +797,24 @@ export default function SettingsPage() {
       </section>
 
       {/* 3. Buffer Free BYOK */}
-      <section className="surface-card space-y-3.5 rounded-[20px] p-5">
+      <section className="surface-card space-y-3.5 rounded-[24px] p-5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-bold text-[#18181B]">
+          <h2 className="text-base font-bold text-[#111827]">
             Buffer Free (Penjadwalan Otomatis)
           </h2>
           <span
-            className={`inline-flex rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+            className={`inline-flex rounded-lg border px-2.5 py-0.5 text-xs font-semibold ${
               bufferInfo?.connected
                 ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E]'
+                : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
             }`}
           >
             {bufferInfo?.connected ? 'Terhubung' : 'Belum Terhubung'}
           </span>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#57534E]">
-          Token Buffer Anda disimpan dalam bentuk terenkripsi dan tidak pernah ditampilkan kembali.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Token Buffer disimpan terenkripsi dan tidak pernah ditampilkan kembali.
         </p>
 
         {isAdminAssist ? (
@@ -827,7 +827,7 @@ export default function SettingsPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="buffer-token"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Token API Buffer {bufferInfo?.connected ? '(isi hanya jika ingin ganti)' : ''}
             </label>
@@ -843,14 +843,14 @@ export default function SettingsPage() {
                   ? 'Token sudah tersimpan aman — kosongkan jika tidak diubah'
                   : 'Tempel token Buffer Anda'
               }
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm disabled:opacity-60"
+              className="studio-input disabled:opacity-60"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="buffer-channel"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Channel ID Buffer
             </label>
@@ -863,14 +863,14 @@ export default function SettingsPage() {
               value={bufferChannelId}
               onChange={(e) => setBufferChannelId(e.target.value)}
               placeholder="Contoh: 66f1a2b3c4d5e6f7"
-              className="font-mono-nums min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm placeholder:font-sans disabled:opacity-60"
+              className="studio-input font-mono-nums placeholder:font-sans disabled:opacity-60"
             />
           </div>
 
           <div className="space-y-1.5">
             <label
               htmlFor="buffer-publish-mode"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Mode Publikasi Default
             </label>
@@ -881,7 +881,7 @@ export default function SettingsPage() {
               onChange={(e) =>
                 setBufferPublishMode(e.target.value as PublishModeValue)
               }
-              className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm disabled:opacity-60"
+              className="studio-input disabled:opacity-60"
             >
               {PUBLISH_MODE_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -895,7 +895,7 @@ export default function SettingsPage() {
             <button
               type="submit"
               disabled={isAdminAssist || savingBuffer}
-              className="pressable min-h-[44px] flex-1 rounded-xl bg-[#18181B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="pressable min-h-[44px] flex-1 rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
             >
               {savingBuffer ? 'Menyimpan...' : 'Simpan Pengaturan Buffer'}
             </button>
@@ -914,15 +914,15 @@ export default function SettingsPage() {
       </section>
 
       {/* 4. Izin Bantuan Admin */}
-      <section className="surface-card space-y-3 rounded-[20px] p-5">
-        <h2 className="text-base font-bold text-[#18181B]">
+      <section className="surface-card space-y-3 rounded-[24px] p-5">
+        <h2 className="text-base font-bold text-[#111827]">
           Izin Bantuan Admin
         </h2>
-        <p className="text-xs leading-relaxed text-[#57534E]">
-          Jika diaktifkan, admin dapat masuk sementara (maks. 30 menit) untuk membantu menyiapkan draf naskah & aset Anda. Admin tidak pernah bisa menerbitkan video atau mengubah token Buffer Anda.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Jika diaktifkan, admin dapat masuk sementara (maks. 30 menit) untuk merapikan draf naskah dan aset. Admin tidak pernah bisa menerbitkan video atau mengubah token Buffer.
         </p>
-        <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] px-4 py-3">
-          <span className="text-sm font-semibold text-[#18181B]">
+        <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-4 py-3">
+          <span className="text-sm font-semibold text-[#111827]">
             Izinkan Admin Membantu Akun Ini
           </span>
           <input
@@ -934,7 +934,7 @@ export default function SettingsPage() {
           />
         </label>
         {isAdminAssist ? (
-          <p className="text-xs text-amber-800">
+          <p className="text-xs font-medium text-amber-800">
             Hanya pemilik akun asli yang dapat mengubah izin ini.
           </p>
         ) : null}
@@ -943,20 +943,20 @@ export default function SettingsPage() {
       {/* 5. Catatan Tren */}
       <section
         id="trends"
-        className="surface-card space-y-4 rounded-[20px] p-5"
+        className="surface-card space-y-4 rounded-[24px] p-5"
       >
-        <h2 className="text-base font-bold text-[#18181B]">
+        <h2 className="text-base font-bold text-[#111827]">
           Catatan Tren Konten
         </h2>
-        <p className="text-xs leading-relaxed text-[#57534E]">
-          Catatan tren aktif otomatis dijadikan bahan ide saat membuat naskah baru.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Catatan tren aktif otomatis menjadi bahan referensi saat membuat naskah baru.
         </p>
 
         <form onSubmit={handleAddTrend} className="space-y-3">
           <div className="space-y-1.5">
             <label
               htmlFor="trend-text"
-              className="block text-sm font-medium text-[#18181B]"
+              className="block text-sm font-semibold text-[#111827]"
             >
               Catatan Tren Baru
             </label>
@@ -967,7 +967,7 @@ export default function SettingsPage() {
               value={trendText}
               onChange={(e) => setTrendText(e.target.value)}
               placeholder="Contoh: Format unboxing 15 detik dengan teks besar di awal video lagi ramai."
-              className="w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm"
+              className="studio-input"
             />
           </div>
 
@@ -975,7 +975,7 @@ export default function SettingsPage() {
             <div className="space-y-1">
               <label
                 htmlFor="trend-days"
-                className="block text-xs font-medium text-[#57534E]"
+                className="block text-xs font-semibold text-[#475569]"
               >
                 Berlaku (hari)
               </label>
@@ -991,7 +991,7 @@ export default function SettingsPage() {
                     Math.min(30, Math.max(1, Number(e.target.value) || 7)),
                   )
                 }
-                className="tabular-nums min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+                className="studio-input tabular-nums"
               />
             </div>
 
@@ -999,7 +999,7 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <label
                   htmlFor="trend-scope"
-                  className="block text-xs font-medium text-[#57534E]"
+                  className="block text-xs font-semibold text-[#475569]"
                 >
                   Cakupan
                 </label>
@@ -1009,7 +1009,7 @@ export default function SettingsPage() {
                   onChange={(e) =>
                     setTrendScope(e.target.value as 'private' | 'shared')
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-sm"
+                  className="studio-input"
                 >
                   <option value="private">Pribadi</option>
                   <option value="shared">Bersama (Semua Kreator)</option>
@@ -1021,14 +1021,14 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={savingTrend}
-            className="pressable min-h-[44px] w-full rounded-xl bg-[#18181B] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+            className="pressable min-h-[44px] w-full rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
           >
             {savingTrend ? 'Menyimpan...' : 'Tambah Catatan Tren'}
           </button>
         </form>
 
         {trends.length === 0 ? (
-          <p className="text-xs text-[#78716C]">
+          <p className="text-xs text-[#475569]">
             Belum ada catatan tren yang aktif.
           </p>
         ) : (
@@ -1039,16 +1039,16 @@ export default function SettingsPage() {
               return (
                 <li
                   key={t.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3"
+                  className="flex items-start justify-between gap-3 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
-                    <span className="inline-block rounded-md border border-[#E7E5E4] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#57534E]">
+                    <span className="inline-block rounded-md border border-black/[0.08] bg-white px-2 py-0.5 text-xs font-semibold text-[#475569]">
                       {isShared ? 'Tren Bersama' : 'Catatan Pribadi'}
                     </span>
-                    <p className="text-xs leading-relaxed text-[#18181B]">
+                    <p className="text-xs leading-relaxed text-[#111827]">
                       {t.note_text}
                     </p>
-                    <p className="tabular-nums text-[11px] text-[#78716C]">
+                    <p className="tabular-nums text-xs text-[#475569]">
                       Berakhir {formatShortDateTimeId(t.expires_at)}
                     </p>
                   </div>
@@ -1057,7 +1057,7 @@ export default function SettingsPage() {
                       type="button"
                       disabled={deletingTrendId === t.id}
                       onClick={() => void handleDeleteTrend(t.id)}
-                      className="pressable min-h-[44px] shrink-0 rounded-lg border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+                      className="pressable min-h-[44px] shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50"
                     >
                       {deletingTrendId === t.id ? '...' : 'Hapus'}
                     </button>
@@ -1071,21 +1071,21 @@ export default function SettingsPage() {
 
       {/* 6. Panel Bantuan Admin (hanya role === 'admin') */}
       {isAdminActor ? (
-        <section className="space-y-3 rounded-[20px] border border-amber-300/90 bg-[#FFFBF2] p-5">
+        <section className="space-y-3 rounded-[24px] border border-amber-300/90 bg-amber-50/90 p-5">
           <h2 className="text-base font-bold text-amber-950">
             Panel Bantuan Admin
           </h2>
-          <p className="text-xs leading-relaxed text-amber-900">
+          <p className="text-xs leading-relaxed text-amber-950/90">
             Daftar kreator yang mengaktifkan izin Bantuan Admin. Sesi bantuan berlaku maksimal 30 menit dengan tombol publish terkunci.
           </p>
 
           {isAdminAssist ? (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-white p-3.5">
+            <div className="flex items-center justify-between gap-3 rounded-[14px] border border-amber-300 bg-white p-3.5">
               <div className="text-xs">
-                <p className="font-bold text-[#18181B]">
+                <p className="font-bold text-[#111827]">
                   Sedang membantu: {assist?.targetName}
                 </p>
-                <p className="text-[#57534E]">
+                <p className="text-[#475569]">
                   Keluar terlebih dahulu untuk beralih ke akun lain.
                 </p>
               </div>
@@ -1102,13 +1102,13 @@ export default function SettingsPage() {
               {assist.optInCreators.map((c) => (
                 <li
                   key={c.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-white p-3.5"
+                  className="flex items-center justify-between gap-3 rounded-[14px] border border-black/[0.06] bg-white p-3.5"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#18181B]">
+                    <p className="truncate text-sm font-semibold text-[#111827]">
                       {c.display_name || 'Kreator'}
                     </p>
-                    <p className="text-xs text-[#57534E]">
+                    <p className="text-xs text-[#475569]">
                       {getModeLabel(c.default_mode as CreatorModeValue)}
                     </p>
                   </div>
@@ -1116,7 +1116,7 @@ export default function SettingsPage() {
                     type="button"
                     disabled={assistingCreatorId === c.id}
                     onClick={() => void handleStartAssist(c.id)}
-                    className="pressable min-h-[44px] shrink-0 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                    className="pressable min-h-[44px] shrink-0 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
                   >
                     {assistingCreatorId === c.id
                       ? 'Membuka...'
@@ -1126,7 +1126,7 @@ export default function SettingsPage() {
               ))}
             </ul>
           ) : (
-            <p className="rounded-xl border border-amber-200 bg-white px-3.5 py-3 text-xs text-[#57534E]">
+            <p className="rounded-[14px] border border-amber-200 bg-white px-3.5 py-3 text-xs text-[#475569]">
               Belum ada kreator yang mengaktifkan izin Bantuan Admin saat ini.
             </p>
           )}

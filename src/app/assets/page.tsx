@@ -202,19 +202,19 @@ export default function AssetsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight text-[#18181B]">
+      <header className="glass-hero space-y-1 rounded-[24px] p-4">
+        <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
           Galeri Aset & Referensi
         </h1>
-        <p className="text-sm leading-relaxed text-[#57534E]">
-          Simpan foto produk asli, logo merek, atau referensi karakter agar siap dipakai ulang kapan saja.
+        <p className="text-sm leading-relaxed text-[#475569]">
+          Simpan foto produk asli, logo merek, atau referensi karakter agar siap dipakai kapan saja.
         </p>
       </header>
 
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
         >
           {errorMsg}
         </div>
@@ -223,7 +223,7 @@ export default function AssetsPage() {
       {successMsg ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
         >
           {successMsg}
         </div>
@@ -231,16 +231,16 @@ export default function AssetsPage() {
 
       <form
         onSubmit={handleUpload}
-        className="surface-card space-y-4 rounded-[20px] p-5"
+        className="surface-card space-y-4 rounded-[24px] p-5"
       >
-        <h2 className="text-base font-bold text-[#18181B]">
+        <h2 className="text-base font-bold text-[#111827]">
           Tambah Aset Baru
         </h2>
 
         <div className="space-y-1.5">
           <label
             htmlFor="asset-type"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Jenis Aset
           </label>
@@ -248,7 +248,7 @@ export default function AssetsPage() {
             id="asset-type"
             value={assetType}
             onChange={(e) => setAssetType(e.target.value as AssetTypeValue)}
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2 text-sm"
+            className="studio-input"
           >
             {ASSET_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -256,7 +256,7 @@ export default function AssetsPage() {
               </option>
             ))}
           </select>
-          <p className="text-xs text-[#78716C]">
+          <p className="text-xs leading-relaxed text-[#475569]">
             {ASSET_TYPE_OPTIONS.find((o) => o.value === assetType)?.hint}
           </p>
         </div>
@@ -264,7 +264,7 @@ export default function AssetsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="asset-label"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Nama / Label Aset
           </label>
@@ -276,14 +276,14 @@ export default function AssetsPage() {
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Contoh: Serum Vitamin C Botol 30ml"
-            className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3.5 py-2.5 text-sm"
+            className="studio-input"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor="asset-file"
-            className="block text-sm font-medium text-[#18181B]"
+            className="block text-sm font-semibold text-[#111827]"
           >
             Pilih File Gambar (JPG, PNG, WebP — maks. 5 MB)
           </label>
@@ -293,19 +293,19 @@ export default function AssetsPage() {
             type="file"
             accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="block min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-[#FAF9F6] px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#18181B] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+            className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#111827] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
           />
         </div>
 
         {assetType === 'product_photo' ? (
-          <div className="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
-            <p className="text-xs font-semibold text-[#18181B]">
+          <div className="space-y-3 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
+            <p className="text-xs font-semibold text-[#111827]">
               Detail Produk (opsional — membantu penulisan naskah)
             </p>
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-price"
-                className="block text-xs font-medium text-[#57534E]"
+                className="block text-xs font-semibold text-[#475569]"
               >
                 Harga / Promo
               </label>
@@ -316,13 +316,13 @@ export default function AssetsPage() {
                 value={price}
                 onChange={(e) => setPrice(e.target.value)}
                 placeholder="Contoh: Rp49.000 (diskon 30%)"
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm"
+                className="studio-input"
               />
             </div>
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-selling-points"
-                className="block text-xs font-medium text-[#57534E]"
+                className="block text-xs font-semibold text-[#475569]"
               >
                 Keunggulan Utama
               </label>
@@ -333,13 +333,13 @@ export default function AssetsPage() {
                 value={sellingPoints}
                 onChange={(e) => setSellingPoints(e.target.value)}
                 placeholder="Contoh: Tidak lengket, cepat meresap, aman kulit sensitif"
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm"
+                className="studio-input"
               />
             </div>
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-keranjang"
-                className="block text-xs font-medium text-[#57534E]"
+                className="block text-xs font-semibold text-[#475569]"
               >
                 Catatan Keranjang / Tautan
               </label>
@@ -350,40 +350,40 @@ export default function AssetsPage() {
                 value={keranjangNote}
                 onChange={(e) => setKeranjangNote(e.target.value)}
                 placeholder="Contoh: Cek keranjang kuning no. 2"
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm"
+                className="studio-input"
               />
             </div>
           </div>
         ) : null}
 
-        <p className="text-[11px] leading-relaxed text-[#78716C]">
-          Catatan privasi: hanya unggah materi konten TikTok publik (hindari foto KTP, dokumen pribadi, atau info rekening).
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Catatan privasi: unggah hanya foto produk atau materi TikTok publik (hindari foto KTP, dokumen pribadi, atau info rekening).
         </p>
 
         <button
           type="submit"
           disabled={uploading}
-          className="pressable min-h-[48px] w-full rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-semibold text-white hover:bg-[#BE123C] disabled:opacity-60"
+          className="pressable cta-primary min-h-[50px] w-full rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
         >
           {uploading ? 'Mengunggah aset...' : 'Simpan Aset ke Galeri'}
         </button>
       </form>
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="tabular-nums text-base font-bold text-[#18181B]">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <h2 className="tabular-nums text-base font-bold text-[#111827]">
             Koleksi Anda ({filteredAssets.length})
           </h2>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto overscroll-x-contain pb-1">
+        <div className="flex gap-1 overflow-x-auto overscroll-x-contain rounded-[16px] bg-black/[0.045] p-1">
           <button
             type="button"
             onClick={() => setFilterType('all')}
-            className={`pressable min-h-[44px] shrink-0 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+            className={`pressable min-h-[44px] shrink-0 rounded-[12px] px-3.5 py-2 text-xs font-semibold ${
               filterType === 'all'
-                ? 'border-[#18181B] bg-[#18181B] text-white'
-                : 'border-[#E7E5E4] bg-white text-[#57534E]'
+                ? 'bg-white text-[#111827] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
+                : 'text-[#475569] hover:text-[#111827]'
             }`}
           >
             Semua
@@ -393,10 +393,10 @@ export default function AssetsPage() {
               key={opt.value}
               type="button"
               onClick={() => setFilterType(opt.value)}
-              className={`pressable min-h-[44px] shrink-0 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+              className={`pressable min-h-[44px] shrink-0 rounded-[12px] px-3.5 py-2 text-xs font-semibold ${
                 filterType === opt.value
-                  ? 'border-[#18181B] bg-[#18181B] text-white'
-                  : 'border-[#E7E5E4] bg-white text-[#57534E]'
+                  ? 'bg-white text-[#111827] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
+                  : 'text-[#475569] hover:text-[#111827]'
               }`}
             >
               {opt.label}
@@ -405,9 +405,9 @@ export default function AssetsPage() {
         </div>
 
         {loading ? (
-          <div className="h-36 animate-pulse rounded-[20px] bg-white" />
+          <div className="h-36 animate-pulse rounded-[24px] bg-white/80" />
         ) : filteredAssets.length === 0 ? (
-          <div className="rounded-[20px] border border-dashed border-[#D6D3D1] bg-white p-6 text-center text-xs text-[#57534E]">
+          <div className="surface-card rounded-[24px] p-6 text-center text-xs text-[#475569]">
             Belum ada aset di kategori ini. Unggah foto produk atau referensi pertama Anda di atas.
           </div>
         ) : (
@@ -430,10 +430,10 @@ export default function AssetsPage() {
               return (
                 <li
                   key={asset.id}
-                  className="surface-card overflow-hidden rounded-[20px] p-4"
+                  className="surface-card overflow-hidden rounded-[24px] p-4"
                 >
                   <div className="flex gap-3.5">
-                    <div className="media-frame h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-[#FAF9F6]">
+                    <div className="media-frame h-20 w-20 shrink-0 overflow-hidden rounded-[14px] bg-[#F4F6FA]">
                       {asset.signedUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -442,7 +442,7 @@ export default function AssetsPage() {
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[11px] text-[#78716C]">
+                        <div className="flex h-full w-full items-center justify-center text-xs text-[#475569]">
                           Foto
                         </div>
                       )}
@@ -450,42 +450,42 @@ export default function AssetsPage() {
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex rounded-lg border border-[#E7E5E4] bg-[#FAF9F6] px-2 py-0.5 text-[11px] font-semibold text-[#57534E]">
+                        <span className="inline-flex rounded-lg border border-black/[0.08] bg-[#F4F6FA] px-2.5 py-0.5 text-xs font-semibold text-[#475569]">
                           {getAssetTypeLabel(asset.asset_type)}
                         </span>
-                        <span className="tabular-nums text-[11px] text-[#78716C]">
+                        <span className="tabular-nums text-xs text-[#475569]">
                           {formatShortDateTimeId(asset.created_at)}
                         </span>
                       </div>
-                      <h3 className="truncate text-sm font-bold text-[#18181B]">
+                      <h3 className="truncate text-sm font-bold text-[#111827]">
                         {asset.label}
                       </h3>
                       {metaPrice ? (
-                        <p className="tabular-nums text-xs font-semibold text-[#18181B]">
+                        <p className="tabular-nums text-xs font-semibold text-[#111827]">
                           {metaPrice}
                         </p>
                       ) : null}
                       {metaPoints ? (
-                        <p className="line-clamp-2 text-xs text-[#57534E]">
+                        <p className="line-clamp-2 text-xs text-[#475569]">
                           {metaPoints}
                         </p>
                       ) : null}
                       {metaDescriptor ? (
-                        <p className="line-clamp-2 text-[11px] text-[#78716C]">
+                        <p className="line-clamp-2 text-xs text-[#475569]">
                           Ciri visual: {metaDescriptor}
                         </p>
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-end gap-2 border-t border-[#F5F5F4] pt-3">
+                  <div className="mt-3 flex items-center justify-end gap-2 border-t border-black/[0.06] pt-3">
                     {confirming ? (
                       <>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           disabled={deletingId === asset.id}
-                          className="pressable min-h-[44px] rounded-xl border border-[#D6D3D1] px-3 py-2 text-xs font-semibold text-[#57534E]"
+                          className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#475569]"
                         >
                           Batal
                         </button>
@@ -504,7 +504,7 @@ export default function AssetsPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(asset.id)}
-                        className="pressable min-h-[44px] rounded-xl border border-[#E7E5E4] px-3.5 py-2 text-xs font-semibold text-[#57534E] hover:border-rose-300 hover:text-rose-700"
+                        className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#475569] hover:border-rose-300 hover:text-rose-700"
                       >
                         Hapus Aset
                       </button>

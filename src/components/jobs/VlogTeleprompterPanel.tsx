@@ -145,17 +145,17 @@ export function VlogTeleprompterPanel({
   return (
     <section
       aria-label="Teleprompter Vlog"
-      className="surface-card space-y-4 rounded-[20px] p-5"
+      className="surface-card space-y-4 rounded-[24px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900">
+        <span className="inline-flex rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-900">
           Teleprompter Siap Rekam
         </span>
-        <h2 className="text-lg font-bold text-[#18181B]">
+        <h2 className="text-lg font-bold text-[#111827]">
           Panduan Bicara di Depan Kamera
         </h2>
-        <p className="text-xs leading-relaxed text-[#57534E]">
-          Atur ukuran huruf senyaman mata Anda, lalu baca poin penting secara santai.
+        <p className="text-xs leading-relaxed text-[#475569]">
+          Pilih ukuran huruf yang nyaman dibaca, lalu sampaikan poin penting dengan santai.
         </p>
       </div>
 
@@ -172,8 +172,8 @@ export function VlogTeleprompterPanel({
               onClick={() => setFontStep(idx)}
               className={`pressable min-h-[44px] rounded-xl border px-3 py-1.5 text-xs font-semibold ${
                 fontStep === idx
-                  ? 'border-[#18181B] bg-[#18181B] text-white'
-                  : 'border-[#E7E5E4] bg-[#FAF9F6] text-[#57534E] hover:text-[#18181B]'
+                  ? 'border-[#111827] bg-[#111827] text-white'
+                  : 'border-slate-200 bg-[#F4F6FA] text-[#475569] hover:text-[#111827]'
               }`}
             >
               {preset.label}
@@ -187,7 +187,7 @@ export function VlogTeleprompterPanel({
           className={`pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
             autoScrolling
               ? 'border-[#E11D48] bg-rose-50 text-[#BE123C]'
-              : 'border-[#D6D3D1] bg-white text-[#18181B] hover:bg-[#FAF9F6]'
+              : 'border-slate-300 bg-white text-[#111827] hover:bg-[#F4F6FA]'
           }`}
         >
           {autoScrolling ? (
@@ -203,11 +203,11 @@ export function VlogTeleprompterPanel({
         ref={scrollContainerRef}
         tabIndex={0}
         aria-label="Layar gulir teleprompter"
-        className="max-h-80 overflow-y-auto overscroll-y-contain rounded-2xl bg-[#18181B] p-5 text-[#FAF9F6] shadow-inner"
+        className="max-h-80 overflow-y-auto overscroll-y-contain rounded-[18px] bg-[#0F172A] p-5 text-[#F8FAFC] shadow-inner"
       >
         {hookText?.trim() ? (
-          <div className="mb-4 border-b border-zinc-700 pb-3">
-            <p className="text-[11px] font-semibold tracking-wide text-rose-300 uppercase">
+          <div className="mb-4 border-b border-slate-700 pb-3">
+            <p className="text-xs font-semibold tracking-wide text-rose-300 uppercase">
               Hook Pembuka (3 Detik Awal)
             </p>
             <p className={`mt-1 font-bold ${FONT_SIZE_PRESETS[fontStep].className}`}>
@@ -217,8 +217,8 @@ export function VlogTeleprompterPanel({
         ) : null}
 
         {displayPoints.length === 0 ? (
-          <p className="text-sm text-zinc-300">
-            Belum ada poin teleprompter. Anda bisa mengeditnya di tahap draf atau langsung merekam dengan gaya bebas Anda.
+          <p className="text-sm text-slate-300">
+            Belum ada poin teleprompter. Anda dapat menambahkannya di tahap naskah atau merekam bebas.
           </p>
         ) : (
           <ol className="space-y-4">
@@ -237,16 +237,16 @@ export function VlogTeleprompterPanel({
       </div>
 
       {soundNote?.trim() || productLinkNote?.trim() ? (
-        <div className="space-y-1.5 rounded-xl border border-[#E7E5E4] bg-[#FAF9F6] p-3 text-xs text-[#57534E]">
+        <div className="space-y-1.5 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3 text-xs text-[#475569]">
           {soundNote?.trim() ? (
             <p>
-              <strong className="text-[#18181B]">Catatan Sound:</strong>{' '}
+              <strong className="text-[#111827]">Catatan Sound:</strong>{' '}
               {soundNote.trim()}
             </p>
           ) : null}
           {productLinkNote?.trim() ? (
             <p>
-              <strong className="text-[#18181B]">Keranjang Kuning:</strong>{' '}
+              <strong className="text-[#111827]">Keranjang Kuning:</strong>{' '}
               {productLinkNote.trim()}
             </p>
           ) : null}
@@ -254,16 +254,16 @@ export function VlogTeleprompterPanel({
       ) : null}
 
       {showUpload ? (
-        <div className="space-y-3 rounded-2xl border border-dashed border-[#D6D3D1] bg-[#FAF9F6] p-4">
+        <div className="space-y-3 rounded-[18px] border border-dashed border-slate-300 bg-[#F4F6FA] p-4">
           <div className="space-y-1">
             <label
               htmlFor="vlog-take-upload"
-              className="block text-sm font-bold text-[#18181B]"
+              className="block text-sm font-bold text-[#111827]"
             >
               Unggah Video Vlog Utuh (MP4, MOV, WebM — maks. 50 MB)
             </label>
-            <p className="text-xs leading-relaxed text-[#57534E]">
-              Setelah selesai merekam di kamera HP atau aplikasi TikTok, unggah video mentahnya di sini untuk dibuatkan subtitle otomatis & frame 9:16.
+            <p className="text-xs leading-relaxed text-[#475569]">
+              Setelah merekam di HP atau TikTok, unggah video mentahnya di sini untuk dibuatkan subtitle otomatis & frame 9:16.
             </p>
           </div>
 
@@ -291,17 +291,17 @@ export function VlogTeleprompterPanel({
             accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
             disabled={uploading}
             onChange={(e) => void handleFileChange(e)}
-            className="block min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-xs text-[#18181B] file:mr-3 file:min-h-[36px] file:rounded-lg file:border-0 file:bg-[#E11D48] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white disabled:opacity-60"
+            className="studio-input block px-3 py-2 text-xs file:mr-3 file:min-h-[36px] file:rounded-lg file:border-0 file:bg-[#E11D48] file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-white disabled:opacity-60"
           />
 
           {uploading ? (
-            <p className="text-xs font-semibold text-[#E11D48]">
+            <p className="text-xs font-semibold text-[#C8153E]">
               Mengunggah rekaman video... Mohon tunggu hingga selesai.
             </p>
           ) : null}
 
           {vlogInputs.length > 0 ? (
-            <p className="text-[11px] text-[#57534E]">
+            <p className="text-xs text-[#475569]">
               Rekaman tersimpan: {vlogInputs.length} file (
               {(vlogInputs[0].file_size_bytes / (1024 * 1024)).toFixed(1)} MB)
             </p>

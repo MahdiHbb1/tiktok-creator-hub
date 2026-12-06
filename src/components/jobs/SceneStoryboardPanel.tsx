@@ -7,6 +7,10 @@ import {
   MOTION_PRESET_OPTIONS,
   MOTION_TEMPLATE_OPTIONS,
   SCENE_TRANSITION_OPTIONS,
+  VIDEO_ACCENT_COLOR_PRESETS,
+  VIDEO_FONT_OPTIONS,
+  VIDEO_SUBTITLE_COLOR_PRESETS,
+  VIDEO_TEXT_SIZE_OPTIONS,
   type CreatorAssetDto,
   type CreatorModeValue,
   type JobSceneDto,
@@ -14,11 +18,17 @@ import {
   type MotionCardTemplateValue,
   type MotionPresetValue,
   type SceneTransitionPresetValue,
+  type VideoFontPresetValue,
+  type VideoTextSizeValue,
 } from '@/lib/ui/creator-labels';
 
 export interface StartRenderOptions {
   transitionPreset: SceneTransitionPresetValue;
   motionTemplate?: MotionCardTemplateValue;
+  fontPreset?: VideoFontPresetValue;
+  textSize?: VideoTextSizeValue;
+  accentColor?: string;
+  subtitleColor?: string;
 }
 
 export interface SceneStoryboardPanelProps {
@@ -84,9 +94,13 @@ export function SceneStoryboardPanel({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [transitionPreset, setTransitionPreset] =
-    useState<SceneTransitionPresetValue>('cut');
+    useState<SceneTransitionPresetValue>('fade');
   const [motionTemplate, setMotionTemplate] =
     useState<MotionCardTemplateValue>('kinetic_hook');
+  const [fontPreset, setFontPreset] = useState<VideoFontPresetValue>('jakarta');
+  const [textSize, setTextSize] = useState<VideoTextSizeValue>('md');
+  const [accentColor, setAccentColor] = useState<string>('#E11D48');
+  const [subtitleColor, setSubtitleColor] = useState<string>('#FFE500');
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -200,7 +214,7 @@ export function SceneStoryboardPanel({
   return (
     <section
       aria-label="Storyboard Adegan Gate 2"
-      className="surface-card space-y-4 rounded-[20px] p-5"
+      className="surface-card space-y-4 rounded-[24px] p-5"
     >
       <div className="space-y-1">
         <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
@@ -258,7 +272,7 @@ export function SceneStoryboardPanel({
             return (
               <li
                 key={scene.id}
-                className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-[#FAF9F6] p-4"
+                className="space-y-3 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -424,11 +438,12 @@ export function SceneStoryboardPanel({
 
       {onStartRender ? (
         <div className="space-y-3 pt-1">
-          {hasMultipleScenes || hasMotionCardScene ? (
-            <div className="space-y-3 rounded-2xl border border-[#E7E5E4] bg-[#FAF9F6] p-3.5">
-              <p className="text-xs font-bold text-[#18181B]">
-                Gaya Transisi & Kartu Gerak
-              </p>
+          <div className="space-y-3 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-3.5">
+            <p className="text-xs font-bold text-[#18181B]">
+              Gaya Video: Font, Ukuran & Warna
+            </p>
+
+            {(hasMultipleScenes || hasMotionCardScene) ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {hasMultipleScenes ? (
                   <div className="space-y-1.5">
@@ -484,8 +499,216 @@ export function SceneStoryboardPanel({
                   </div>
                 ) : null}
               </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="render-font-preset"
+                  className="block text-xs font-semibold text-[#18181B]"
+                >
+                  Pilihan Font Video
+                </label>
+                <select
+                  id="render-font-preset"
+                  value={fontPreset}
+                  onChange={(e) =>
+                    setFontPreset(e.target.value as VideoFontPresetValue)
+                  }
+                  className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                >
+                  {VIDEO_FONT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-[#18181B]">
+                  Ukuran Teks Video
+                </span>
+                <div
+                  role="group"
+                  aria-label="Ukuran Teks Video"
+                  className="grid grid-cols-3 gap-1.5"
+                >
+                  {VIDEO_TEXT_SIZE_OPTIONS.map((opt) => {
+                    const active = textSize === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setTextSize(opt.value)}
+                        className={`min-h-[44px] rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                          active
+                            ? 'border-[#18181B] bg-[#18181B] text-white'
+                            : 'border-[#D6D3D1] bg-white text-[#18181B] hover:bg-stone-100'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-          ) : null}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#18181B]">
+                    Warna Aksen Visual
+                  </span>
+                  <span className="font-mono text-[11px] text-[#57534E]">
+                    {accentColor.toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {VIDEO_ACCENT_COLOR_PRESETS.map((preset) => {
+                    const active =
+                      accentColor.toUpperCase() === preset.hex.toUpperCase();
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        aria-label={`Aksen ${preset.label}`}
+                        aria-pressed={active}
+                        onClick={() => setAccentColor(preset.hex)}
+                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                          active
+                            ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
+                            : 'border-black/10 hover:border-black/25'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: preset.hex }}
+                          className="h-6 w-6 rounded-full border border-black/15 shadow-xs"
+                        />
+                      </button>
+                    );
+                  })}
+                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+                    <input
+                      type="color"
+                      aria-label="Pilih Warna Aksen Kustom"
+                      value={accentColor}
+                      onChange={(e) => setAccentColor(e.target.value)}
+                      className="h-5 w-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                    />
+                    <span>Kustom</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#18181B]">
+                    Warna Teks Subtitle
+                  </span>
+                  <span className="font-mono text-[11px] text-[#57534E]">
+                    {subtitleColor.toUpperCase()}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {VIDEO_SUBTITLE_COLOR_PRESETS.map((preset) => {
+                    const active =
+                      subtitleColor.toUpperCase() === preset.hex.toUpperCase();
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        aria-label={`Subtitle ${preset.label}`}
+                        aria-pressed={active}
+                        onClick={() => setSubtitleColor(preset.hex)}
+                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                          active
+                            ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
+                            : 'border-black/10 hover:border-black/25'
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: preset.hex }}
+                          className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
+                        />
+                      </button>
+                    );
+                  })}
+                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+                    <input
+                      type="color"
+                      aria-label="Pilih Warna Subtitle Kustom"
+                      value={subtitleColor}
+                      onChange={(e) => setSubtitleColor(e.target.value)}
+                      className="h-5 w-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                    />
+                    <span>Kustom</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div
+              aria-label="Pratinjau Gaya Teks Video"
+              className="rounded-xl border border-zinc-800 bg-[#141417] p-3 text-white"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  style={{ backgroundColor: accentColor }}
+                  className="inline-block rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide text-white"
+                >
+                  PRATINJAU GAYA
+                </span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {VIDEO_FONT_OPTIONS.find((f) => f.value === fontPreset)?.label} ·{' '}
+                  {VIDEO_TEXT_SIZE_OPTIONS.find((s) => s.value === textSize)?.label}
+                </span>
+              </div>
+              <p
+                style={{
+                  fontFamily:
+                    VIDEO_FONT_OPTIONS.find((f) => f.value === fontPreset)
+                      ?.previewFamily ?? 'sans-serif',
+                  fontSize:
+                    textSize === 'sm'
+                      ? '13px'
+                      : textSize === 'lg'
+                        ? '18px'
+                        : '15px',
+                }}
+                className="mt-2 font-extrabold leading-snug text-[#FAF9F6]"
+              >
+                Kerja Fokus Tanpa Bising{' '}
+                <span style={{ color: accentColor }}>Hemat 30%</span>
+              </p>
+              <div
+                style={{ backgroundColor: accentColor }}
+                className="mt-1.5 h-1 w-10 rounded-full"
+              />
+              <p
+                style={{
+                  fontFamily:
+                    VIDEO_FONT_OPTIONS.find((f) => f.value === fontPreset)
+                      ?.previewFamily ?? 'sans-serif',
+                  fontSize:
+                    textSize === 'sm'
+                      ? '11px'
+                      : textSize === 'lg'
+                        ? '14px'
+                        : '12px',
+                  color: subtitleColor,
+                  textShadow: '0 1px 3px rgba(0,0,0,0.95)',
+                }}
+                className="mt-2.5 text-center font-bold"
+              >
+                Suara luar diredam bersih
+              </p>
+            </div>
+          </div>
 
           {!canStartRender ? (
             <p className="text-xs text-[#57534E]">
@@ -499,9 +722,13 @@ export function SceneStoryboardPanel({
               void onStartRender({
                 transitionPreset,
                 ...(hasMotionCardScene ? { motionTemplate } : {}),
+                fontPreset,
+                textSize,
+                accentColor,
+                subtitleColor,
               })
             }
-            className="pressable inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E11D48] px-4 py-3 text-sm font-bold text-white hover:bg-[#BE123C] disabled:opacity-60"
+            className="pressable cta-primary inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
           >
             <FilmIcon className="h-4 w-4" />
             <span>

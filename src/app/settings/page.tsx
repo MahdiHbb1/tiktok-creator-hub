@@ -5,6 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, CopyIcon } from '@/components/Icons';
 import {
+  getCachedJson,
+  invalidateClientCache,
+  setCachedJson,
+} from '@/lib/ui/client-cache';
+import {
   apiFetch,
   ApiUnauthorizedError,
   ASSIST_CHANGED_EVENT,
@@ -33,30 +38,65 @@ interface PairingResult {
 
 export default function SettingsPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
+  const cachedProfile = getCachedJson<{ profile: CreatorProfileDto }>(
+    '/api/creator/profile',
+  );
+  const cachedBuffer = getCachedJson<BufferConfigDto>('/api/creator/buffer');
+  const cachedTrends = getCachedJson<{ trends: TrendNoteDto[] }>('/api/trends');
+  const cachedAssist = getCachedJson<AssistStatusDto>(
+    '/api/admin/assist',
+    60_000,
+  );
+  const hasWarmCache = Boolean(
+    cachedProfile && cachedBuffer && cachedTrends && cachedAssist,
+  );
+
+  const [loading, setLoading] = useState(!hasWarmCache);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [profile, setProfile] = useState<CreatorProfileDto | null>(null);
-  const [assist, setAssist] = useState<AssistStatusDto | null>(null);
-  const [bufferInfo, setBufferInfo] = useState<BufferConfigDto | null>(null);
-  const [trends, setTrends] = useState<TrendNoteDto[]>([]);
+  const [profile, setProfile] = useState<CreatorProfileDto | null>(
+    cachedProfile?.profile ?? null,
+  );
+  const [assist, setAssist] = useState<AssistStatusDto | null>(
+    cachedAssist ?? null,
+  );
+  const [bufferInfo, setBufferInfo] = useState<BufferConfigDto | null>(
+    cachedBuffer ?? null,
+  );
+  const [trends, setTrends] = useState<TrendNoteDto[]>(
+    cachedTrends?.trends ?? [],
+  );
 
   // Creator Profile & DNA form
-  const [displayName, setDisplayName] = useState('');
-  const [defaultMode, setDefaultMode] =
-    useState<CreatorModeValue>('product_promo');
-  const [defaultAudioMode, setDefaultAudioMode] =
-    useState<AudioModeValue>('edge_tts');
-  const [dailyBriefTime, setDailyBriefTime] = useState('07:00');
-  const [timezone, setTimezone] = useState('Asia/Jakarta');
-  const [voiceId, setVoiceId] = useState('id-ID-GadisNeural');
-  const [dnaMarkdown, setDnaMarkdown] = useState('');
+  const [displayName, setDisplayName] = useState(
+    cachedProfile?.profile.display_name || '',
+  );
+  const [defaultMode, setDefaultMode] = useState<CreatorModeValue>(
+    cachedProfile?.profile.default_mode ?? 'product_promo',
+  );
+  const [defaultAudioMode, setDefaultAudioMode] = useState<AudioModeValue>(
+    cachedProfile?.profile.default_audio_mode ?? 'edge_tts',
+  );
+  const [dailyBriefTime, setDailyBriefTime] = useState(
+    (cachedProfile?.profile.daily_brief_time || '07:00').slice(0, 5),
+  );
+  const [timezone, setTimezone] = useState(
+    cachedProfile?.profile.timezone || 'Asia/Jakarta',
+  );
+  const [voiceId, setVoiceId] = useState(
+    cachedProfile?.profile.voice_id || 'id-ID-GadisNeural',
+  );
+  const [dnaMarkdown, setDnaMarkdown] = useState(
+    cachedProfile?.profile.dna_markdown || '',
+  );
   const [sampleInput, setSampleInput] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Admin Assist opt-in toggle
-  const [allowAdminAssist, setAllowAdminAssist] = useState(false);
+  const [allowAdminAssist, setAllowAdminAssist] = useState(
+    Boolean(cachedProfile?.profile.allow_admin_assist),
+  );
   const [savingAssistOptIn, setSavingAssistOptIn] = useState(false);
 
   // Telegram pairing
@@ -66,9 +106,12 @@ export default function SettingsPage() {
 
   // Buffer BYOK form (token NEVER pre-filled)
   const [bufferTokenInput, setBufferTokenInput] = useState('');
-  const [bufferChannelId, setBufferChannelId] = useState('');
-  const [bufferPublishMode, setBufferPublishMode] =
-    useState<PublishModeValue>('notify_me');
+  const [bufferChannelId, setBufferChannelId] = useState(
+    cachedBuffer?.channelId ?? '',
+  );
+  const [bufferPublishMode, setBufferPublishMode] = useState<PublishModeValue>(
+    cachedBuffer?.defaultPublishMode ?? 'notify_me',
+  );
   const [savingBuffer, setSavingBuffer] = useState(false);
 
   // Trend Notes form
@@ -92,6 +135,11 @@ export default function SettingsPage() {
         apiFetch<{ trends: TrendNoteDto[] }>('/api/trends'),
         apiFetch<AssistStatusDto>('/api/admin/assist'),
       ]);
+
+      setCachedJson('/api/creator/profile', profileRes);
+      setCachedJson('/api/creator/buffer', bufferRes);
+      setCachedJson('/api/trends', trendsRes);
+      setCachedJson('/api/admin/assist', assistRes);
 
       const p = profileRes.profile;
       setProfile(p);
@@ -176,6 +224,7 @@ export default function SettingsPage() {
         },
       );
       setProfile(res.profile);
+      setCachedJson('/api/creator/profile', res);
       setDnaMarkdown(res.profile.dna_markdown);
       setSampleInput('');
       setSuccessMsg('Profil dan panduan gaya konten berhasil disimpan.');
@@ -292,6 +341,7 @@ export default function SettingsPage() {
         body: JSON.stringify(payload),
       });
       setBufferInfo(saved);
+      setCachedJson('/api/creator/buffer', saved);
       setBufferTokenInput('');
       setSuccessMsg('Pengaturan Buffer terenkripsi berhasil disimpan.');
     } catch (err) {
@@ -355,6 +405,7 @@ export default function SettingsPage() {
         }),
       });
       setTrends((prev) => [res.trend, ...prev]);
+      invalidateClientCache('/api/trends');
       setTrendText('');
       setSuccessMsg('Catatan tren ditambahkan.');
     } catch (err) {
@@ -379,6 +430,7 @@ export default function SettingsPage() {
         method: 'DELETE',
       });
       setTrends((prev) => prev.filter((item) => item.id !== id));
+      invalidateClientCache('/api/trends');
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {
         router.replace('/login');

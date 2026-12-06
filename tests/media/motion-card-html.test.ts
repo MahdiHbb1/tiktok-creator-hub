@@ -2,7 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   MOTION_CARD_TEMPLATES,
   renderSafeMotionCardHtml,
+  renderStudioMediaSceneHtml,
   resolveMotionCardTemplate,
+  resolveVideoFontPreset,
+  resolveVideoTextSize,
+  VIDEO_FONT_PRESETS,
+  VIDEO_TEXT_SIZES,
 } from '@/lib/media/motion-card-html';
 
 describe('motion-card-html', () => {
@@ -116,5 +121,141 @@ describe('motion-card-html', () => {
       durationSec: 4,
     });
     expect((sentenceStepHtml.match(/class="step-item"/g) ?? []).length).toBe(3);
+    expect(hookHtml).toContain('PlusJakartaStudio');
+    expect(hookHtml).not.toContain('<script');
+    expect(hookHtml).not.toContain('http://');
+    expect(hookHtml).not.toContain('https://');
+
+    const promoCtaHtml = renderSafeMotionCardHtml({
+      headline: 'Diskon 30% Hari Ini',
+      badgeText: 'PROMO AKHIR TAHUN',
+      template: 'promo_price_drop',
+      progress: 1,
+      durationSec: 4,
+      isLastScene: true,
+    });
+    expect(promoCtaHtml).toContain('Cek Keranjang Kuning');
+  });
+
+  it('renders Studio Media Compositor scenes (product_spotlight & cinematic_fullbleed) safely with data URI only', () => {
+    const sampleDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const productHtml = renderStudioMediaSceneHtml({
+      imageDataUri: sampleDataUri,
+      isNonVertical: true,
+      headline: '4 in 1 <script>alert(1)</script> Touch Sensor',
+      badgeText: 'Vyatta Airboom Pro',
+      motionPreset: 'zoom_in',
+      progress: 0.5,
+      durationSec: 4,
+      stepIndex: 1,
+      totalSteps: 4,
+      isLastScene: true,
+    });
+    expect(productHtml).toContain('data-layout="product_spotlight"');
+    expect(productHtml).toContain('PlusJakartaStudio');
+    expect(productHtml).toContain('Cek Keranjang Kuning');
+    expect(productHtml).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(productHtml).not.toContain('<script>');
+    expect(productHtml).not.toContain('http://');
+    expect(productHtml).not.toContain('https://');
+    expect(productHtml).toContain('object-fit: contain');
+
+    const fullbleedHtml = renderStudioMediaSceneHtml({
+      imageDataUri: sampleDataUri,
+      isNonVertical: false,
+      headline: 'Fokus Kerja Tanpa Gangguan',
+      motionPreset: 'pan_left',
+      progress: 0.4,
+      durationSec: 4,
+      stepIndex: 2,
+      totalSteps: 4,
+    });
+    expect(fullbleedHtml).toContain('data-layout="cinematic_fullbleed"');
+    expect(fullbleedHtml).toContain('translate3d');
+    expect(fullbleedHtml).toContain('Fokus Kerja Tanpa Gangguan');
+    expect(fullbleedHtml).not.toContain('<script>');
+    expect(fullbleedHtml).not.toContain('http://');
+
+    expect(() =>
+      renderStudioMediaSceneHtml({
+        imageDataUri: 'https://evil.test/image.png',
+        isNonVertical: true,
+      }),
+    ).toThrow(/Invalid imageDataUri/i);
+  });
+
+  it('supports user-selectable fontPreset, textSize scaling, and accentHex across motion cards and studio media', () => {
+    expect(VIDEO_FONT_PRESETS).toEqual([
+      'jakarta',
+      'editorial_serif',
+      'mono_tech',
+      'clean_sans',
+    ]);
+    expect(VIDEO_TEXT_SIZES).toEqual(['sm', 'md', 'lg']);
+    expect(resolveVideoFontPreset('bogus')).toBe('jakarta');
+    expect(resolveVideoTextSize('huge')).toBe('md');
+
+    const sampleDataUri =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const extractFontPx = (html: string, selector: string): number => {
+      const m = html.match(new RegExp(`\\.${selector}\\s*\\{[^}]*font-size:\\s*(\\d+)px`));
+      return m ? Number(m[1]) : 0;
+    };
+
+    const smHtml = renderSafeMotionCardHtml({
+      headline: 'Promo Hemat Hari Ini',
+      fontPreset: 'editorial_serif',
+      textSize: 'sm',
+      accentHex: '#0EA5E9',
+    });
+    const mdHtml = renderSafeMotionCardHtml({
+      headline: 'Promo Hemat Hari Ini',
+      fontPreset: 'mono_tech',
+      textSize: 'md',
+      accentHex: '#10B981',
+    });
+    const lgHtml = renderSafeMotionCardHtml({
+      headline: 'Promo Hemat Hari Ini',
+      fontPreset: 'clean_sans',
+      textSize: 'lg',
+      accentHex: '#F59E0B',
+    });
+
+    expect(smHtml).toContain('data-font="editorial_serif"');
+    expect(smHtml).toContain('data-size="sm"');
+    expect(smHtml).toContain("Georgia, 'Liberation Serif'");
+    expect(smHtml).toContain('#0EA5E9');
+
+    expect(mdHtml).toContain('data-font="mono_tech"');
+    expect(mdHtml).toContain('JetBrainsStudio');
+    expect(mdHtml).toContain('#10B981');
+
+    expect(lgHtml).toContain('data-font="clean_sans"');
+    expect(lgHtml).toContain("Liberation Sans");
+    expect(lgHtml).toContain('#F59E0B');
+
+    const smPx = extractFontPx(smHtml, 'headline');
+    const mdPx = extractFontPx(mdHtml, 'headline');
+    const lgPx = extractFontPx(lgHtml, 'headline');
+    expect(smPx).toBeGreaterThan(0);
+    expect(smPx).toBeLessThan(mdPx);
+    expect(mdPx).toBeLessThan(lgPx);
+
+    const mediaLg = renderStudioMediaSceneHtml({
+      imageDataUri: sampleDataUri,
+      isNonVertical: true,
+      headline: 'Teknologi Fokus Kerja',
+      fontPreset: 'mono_tech',
+      textSize: 'lg',
+      accentHex: '#8B5CF6',
+    });
+    expect(mediaLg).toContain('data-font="mono_tech"');
+    expect(mediaLg).toContain('data-size="lg"');
+    expect(mediaLg).toContain('#8B5CF6');
+    expect(mediaLg).toContain('JetBrainsStudio');
+    expect(mediaLg).not.toContain('<script>');
+    expect(mediaLg).not.toContain('http://');
   });
 });

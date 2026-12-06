@@ -649,6 +649,12 @@ describe('/api/jobs/[id]/scenes/[sceneId]', () => {
     const expectedPath = `${CREATOR_1}/${JOB_FACELESS}/scene-${SCENE_AI}.jpg`;
     expect(regenJson.scene.generated_media_path).toBe(expectedPath);
     expect(regenJson.scene.visual_prompt).toBe('dramatic iced coffee pour');
+    expect(mockGenerateFreeKeyframe).toHaveBeenCalledWith(
+      expect.stringContaining('dramatic iced coffee pour'),
+      expect.any(Object),
+    );
+    expect(mockGenerateFreeKeyframe.mock.calls[0][0]).toContain('vertical 9:16 composition');
+    expect(mockGenerateFreeKeyframe.mock.calls[0][0]).toContain('no watermark');
     expect(regenJson.provider).toBe('pollinations');
     expect(regenJson.layoutMode).toBe('native_9_16');
 

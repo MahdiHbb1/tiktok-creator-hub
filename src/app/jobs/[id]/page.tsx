@@ -21,6 +21,7 @@ import {
 import {
   VideoPreviewAndSubtitleEditor,
   type PublishFormPayload,
+  type SubtitleStyleOptions,
 } from '@/components/jobs/VideoPreviewAndSubtitleEditor';
 import {
   apiFetch,
@@ -349,6 +350,12 @@ export default function JobStudioPage() {
           ...(opts?.motionTemplate
             ? { motionTemplate: opts.motionTemplate }
             : {}),
+          ...(opts?.fontPreset ? { fontPreset: opts.fontPreset } : {}),
+          ...(opts?.textSize ? { textSize: opts.textSize } : {}),
+          ...(opts?.accentColor ? { accentColor: opts.accentColor } : {}),
+          ...(opts?.subtitleColor
+            ? { subtitleColor: opts.subtitleColor }
+            : {}),
         }),
       });
       setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
@@ -370,7 +377,10 @@ export default function JobStudioPage() {
     }
   };
 
-  const handleSaveSubtitles = async (nextSubtitles: JobSubtitleDto[]) => {
+  const handleSaveSubtitles = async (
+    nextSubtitles: JobSubtitleDto[],
+    styleOpts?: SubtitleStyleOptions,
+  ) => {
     if (!job || renderingSubtitles) return;
     setRenderingSubtitles(true);
     setErrorMsg(null);
@@ -392,6 +402,11 @@ export default function JobStudioPage() {
         body: JSON.stringify({
           renderKind: 'subtitle_only',
           subtitles: payloadSubtitles,
+          ...(styleOpts?.fontPreset ? { fontPreset: styleOpts.fontPreset } : {}),
+          ...(styleOpts?.textSize ? { textSize: styleOpts.textSize } : {}),
+          ...(styleOpts?.subtitleColor
+            ? { subtitleColor: styleOpts.subtitleColor }
+            : {}),
         }),
       });
       setSubtitles(payloadSubtitles);
@@ -604,30 +619,31 @@ export default function JobStudioPage() {
 
   return (
     <div className="space-y-5">
-      <header className="space-y-3">
+      <header className="glass-hero space-y-3 rounded-[24px] p-4">
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
-            className="pressable surface-card inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 text-xs font-semibold text-[#18181B] hover:bg-[#FAF9F6]"
+            prefetch={true}
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/85 px-3 text-xs font-semibold text-[#18181B] hover:bg-white"
           >
             <ArrowLeftIcon className="h-3.5 w-3.5" />
             <span>Beranda</span>
           </Link>
           <span
-            className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
+            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${statusMeta.badgeClass}`}
           >
             {statusMeta.label}
           </span>
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-semibold text-[#57534E]">
+          <p className="text-[11px] font-semibold tracking-wide text-[#52525B] uppercase">
             {getModeLabel(job.mode)}
           </p>
           <h1 className="text-xl font-bold tracking-tight text-[#18181B]">
             {displayTitle}
           </h1>
-          <p className="tabular-nums text-xs text-[#78716C]">
+          <p className="tabular-nums text-xs text-[#71717A]">
             Diperbarui {formatShortDateTimeId(job.updated_at || job.created_at)}
           </p>
         </div>
@@ -648,14 +664,14 @@ export default function JobStudioPage() {
               <li key={label} className="space-y-1">
                 <div
                   className={`h-1.5 rounded-full transition-colors duration-200 ${
-                    idx <= stageIdx ? 'bg-[#18181B]' : 'bg-[#E7E5E4]'
+                    idx <= stageIdx ? 'bg-[#18181B]' : 'bg-black/[0.08]'
                   }`}
                 />
                 <span
                   className={`block text-[10px] font-medium ${
                     idx === stageIdx
                       ? 'font-semibold text-[#18181B]'
-                      : 'text-[#78716C]'
+                      : 'text-[#71717A]'
                   }`}
                 >
                   {label}

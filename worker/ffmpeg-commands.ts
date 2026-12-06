@@ -39,6 +39,7 @@ export interface ProductRenderOpts {
   audioMode: ProductAudioMode;
   audioPath?: string | null;
   assPath?: string | null;
+  enableAmbientBgm?: boolean;
   outputPath: string;
   fps?: number;
 }
@@ -292,11 +293,25 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
   }
 
   if (safeAudioPath && audioInputIndex !== null) {
-    const audioFilter =
-      opts.audioMode === 'creator_voice_note'
-        ? `[${audioInputIndex}:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad[aout]`
-        : `[${audioInputIndex}:a]apad[aout]`;
-    filterSteps.push(audioFilter);
+    const useAmbientBgm =
+      (opts.audioMode === 'edge_tts' || opts.audioMode === 'creator_voice_note') &&
+      opts.enableAmbientBgm !== false;
+
+    if (useAmbientBgm) {
+      const voicePrep =
+        opts.audioMode === 'creator_voice_note'
+          ? `[${audioInputIndex}:a]loudnorm=I=-14:TP=-1.5:LRA=11[voice]`
+          : `[${audioInputIndex}:a]anull[voice]`;
+      filterSteps.push(
+        `${voicePrep};sine=frequency=220:sample_rate=44100[bgm1];sine=frequency=330:sample_rate=44100[bgm2];[bgm1][bgm2]amix=inputs=2:duration=longest:normalize=0,lowpass=f=420,volume=0.045,afade=t=in:st=0:d=0.8[bgm];[voice][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,apad[aout]`,
+      );
+    } else {
+      const audioFilter =
+        opts.audioMode === 'creator_voice_note'
+          ? `[${audioInputIndex}:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad[aout]`
+          : `[${audioInputIndex}:a]apad[aout]`;
+      filterSteps.push(audioFilter);
+    }
   } else if (preserveNativeClipAudio) {
     const audioFormat =
       'aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo';
@@ -345,7 +360,7 @@ export function buildProductPromoArgs(opts: ProductRenderOpts): string[] {
     '-crf',
     '23',
     '-preset',
-    'medium',
+    'veryfast',
     '-c:a',
     'aac',
     '-b:a',
@@ -390,7 +405,7 @@ export function buildFrameSequenceToMp4Args(opts: FrameSequenceOpts): string[] {
     '-crf',
     '20',
     '-preset',
-    'fast',
+    'ultrafast',
     '-pix_fmt',
     'yuv420p',
     '-an',
@@ -593,7 +608,7 @@ export function buildVlogAutoTrimArgs(opts: VlogRenderOpts): string[] {
     '-crf',
     '23',
     '-preset',
-    'medium',
+    'veryfast',
     '-c:a',
     'aac',
     '-b:a',

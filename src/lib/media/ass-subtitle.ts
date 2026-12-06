@@ -1,3 +1,8 @@
+import type {
+  VideoFontPreset,
+  VideoTextSize,
+} from '@/lib/media/motion-card-html';
+
 export interface SubtitleWord {
   word: string;
   start_ms: number;
@@ -229,13 +234,64 @@ export function chunkPlainTextIntoTimedSegments(
   return chunkWordTimingsForTikTok(timedWords, opts);
 }
 
+const ASS_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * Converts a validated `#RRGGBB` hex color into libass `&H00BBGGRR` PrimaryColour syntax.
+ */
+export function hexToAssColor(
+  hex: string,
+  fallbackAss = '&H0000E5FF',
+): string {
+  const clean = typeof hex === 'string' ? hex.trim() : '';
+  if (!ASS_HEX_RE.test(clean)) {
+    return fallbackAss;
+  }
+  const rr = clean.slice(1, 3).toUpperCase();
+  const gg = clean.slice(3, 5).toUpperCase();
+  const bb = clean.slice(5, 7).toUpperCase();
+  return `&H00${bb}${gg}${rr}`;
+}
+
+function resolveAssFontName(preset?: VideoFontPreset): string {
+  switch (preset) {
+    case 'editorial_serif':
+      return 'DejaVu Serif';
+    case 'mono_tech':
+      return 'DejaVu Sans Mono';
+    case 'clean_sans':
+      return 'DejaVu Sans';
+    case 'jakarta':
+    default:
+      return 'Arial';
+  }
+}
+
+function resolveAssHeightRatio(size?: VideoTextSize): number {
+  switch (size) {
+    case 'sm':
+      return 0.025;
+    case 'lg':
+      return 0.033;
+    case 'md':
+    default:
+      return 0.029;
+  }
+}
+
 /**
  * Builds an injection-safe TikTok 9:16 ASS karaoke subtitle document with
  * smart word wrapping and bottom/side-safe margins positioned above TikTok's overlay zones.
  */
 export function buildTikTokAssSubtitle(
   segments: SubtitleSegment[],
-  opts?: { width?: number; height?: number },
+  opts?: {
+    width?: number;
+    height?: number;
+    fontPreset?: VideoFontPreset;
+    textSize?: VideoTextSize;
+    highlightColorHex?: string;
+  },
 ): string {
   const width =
     typeof opts?.width === 'number' && Number.isFinite(opts.width) && opts.width > 0
@@ -245,7 +301,9 @@ export function buildTikTokAssSubtitle(
     typeof opts?.height === 'number' && Number.isFinite(opts.height) && opts.height > 0
       ? Math.round(opts.height)
       : 1920;
-  const fontSize = Math.max(24, Math.round(height * 0.029));
+  const fontSize = Math.max(24, Math.round(height * resolveAssHeightRatio(opts?.textSize)));
+  const assFontName = resolveAssFontName(opts?.fontPreset);
+  const primaryAssColour = hexToAssColor(opts?.highlightColorHex ?? '', '&H0000E5FF');
   const marginH = Math.max(100, Math.round(width * 0.11));
   const marginV = Math.max(360, Math.round(height * 0.2));
 
@@ -259,7 +317,7 @@ export function buildTikTokAssSubtitle(
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: TikTokKaraoke,Arial,${fontSize},&H0000EAFF,&H00FFFFFF,&H00121212,&H96000000,-1,0,0,0,100,100,0,0,1,5,2,2,${marginH},${marginH},${marginV},1`,
+    `Style: TikTokKaraoke,${assFontName},${fontSize},${primaryAssColour},&H00FFFFFF,&H000F0F12,&HA0000000,-1,0,0,0,100,100,0.5,0,1,6,3,2,${marginH},${marginH},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

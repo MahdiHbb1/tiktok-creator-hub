@@ -20,7 +20,10 @@ import {
 } from '../src/lib/media/ass-subtitle';
 import {
   renderSafeMotionCardHtml,
+  renderStudioMediaSceneHtml,
   type MotionCardTemplate,
+  type VideoFontPreset,
+  type VideoTextSize,
 } from '../src/lib/media/motion-card-html';
 import type {
   SignedManifestScene,
@@ -72,7 +75,11 @@ export interface PlaywrightPageLike {
     options?: { waitUntil?: 'load' | 'domcontentloaded' | 'networkidle' },
   ): Promise<void>;
   evaluate?: <T>(fn: (arg: T) => void, arg: T) => Promise<void>;
-  screenshot(options: { path: string; type?: 'png' | 'jpeg' }): Promise<Buffer>;
+  screenshot(options: {
+    path: string;
+    type?: 'png' | 'jpeg';
+    quality?: number;
+  }): Promise<Buffer>;
   close?: () => Promise<void>;
 }
 
@@ -478,6 +485,132 @@ function buildFallbackSceneSubtitles(
   return segments;
 }
 
+function buildImageDataUri(imgPath: string): string {
+  const bytes = readFileSync(imgPath);
+  const rawExt = path.extname(imgPath).replace('.', '').toLowerCase();
+  const detected = detectAssetExtension(bytes, null, null, rawExt || 'jpg');
+  const mime =
+    detected === 'png'
+      ? 'image/png'
+      : detected === 'webp'
+        ? 'image/webp'
+        : 'image/jpeg';
+  return `data:${mime};base64,${bytes.toString('base64')}`;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return [];
+  }
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < items.length) {
+        const current = nextIdx++;
+        results[current] = await fn(items[current], current);
+      }
+    }),
+  );
+
+  return results;
+}
+
+async function renderHtmlFramesSceneToClip(params: {
+  buildHtml: (opts: { progress: number; durationSec: number }) => string;
+  durationSec: number;
+  sceneKey: string;
+  workDir: string;
+  browser: PlaywrightBrowserLike;
+  execFn: ExecFileFn;
+}): Promise<ProductSceneInput> {
+  const { buildHtml, durationSec, sceneKey, workDir, browser, execFn } = params;
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  const canAnimate = typeof page.evaluate === 'function';
+
+  if (canAnimate) {
+    const framesDir = path.join(workDir, `frames-${sceneKey}`);
+    mkdirSync(framesDir, { recursive: true });
+    const clipMp4Path = path.join(workDir, `scene-${sceneKey}.mp4`);
+
+    const safeDur = Math.max(
+      1,
+      Math.min(12, Number.isFinite(durationSec) ? durationSec : 3),
+    );
+    // Cap capture at 12-15 FPS (~40% faster Playwright loop) and let FFmpeg xfade smoothly output 24fps.
+    const effectiveFps = Math.max(12, Math.min(15, Math.floor(90 / safeDur)));
+    const totalFrames = Math.max(15, Math.round(safeDur * effectiveFps));
+
+    try {
+      const html = buildHtml({ progress: 0, durationSec: safeDur });
+      // Hard sandbox: block 100% of external network requests inside headless capture
+      await page.route('**/*', (route) => route.abort());
+      await page.setContent(html, { waitUntil: 'load' });
+
+      for (let f = 0; f < totalFrames; f++) {
+        const progress =
+          totalFrames <= 1 ? 1 : Number((f / (totalFrames - 1)).toFixed(4));
+        await page.evaluate!((p: number) => {
+          document.documentElement.style.setProperty('--p', String(p));
+        }, progress);
+        const framePath = path.join(
+          framesDir,
+          `frame-${String(f + 1).padStart(4, '0')}.jpg`,
+        );
+        await page.screenshot({ path: framePath, type: 'jpeg', quality: 82 });
+      }
+    } finally {
+      await page.close?.().catch(() => undefined);
+    }
+
+    try {
+      await execFn(
+        'ffmpeg',
+        buildFrameSequenceToMp4Args({
+          framesPattern: path.join(framesDir, 'frame-%04d.jpg'),
+          fps: effectiveFps,
+          outputPath: clipMp4Path,
+        }),
+        { shell: false },
+      );
+    } finally {
+      rmSync(framesDir, { recursive: true, force: true });
+    }
+
+    return {
+      path: clipMp4Path,
+      kind: 'video',
+      durationSec,
+      motionPreset: 'static_card',
+      hasAudio: false,
+    };
+  }
+
+  const cardPngPath = path.join(workDir, `scene-${sceneKey}.png`);
+  try {
+    const html = buildHtml({ progress: 1, durationSec });
+    // Hard sandbox: block 100% of external network requests inside headless capture
+    await page.route('**/*', (route) => route.abort());
+    await page.setContent(html, { waitUntil: 'load' });
+    await page.screenshot({ path: cardPngPath, type: 'png' });
+  } finally {
+    await page.close?.().catch(() => undefined);
+  }
+
+  return {
+    path: cardPngPath,
+    kind: 'image',
+    durationSec,
+    motionPreset: 'static_card',
+  };
+}
+
 async function renderMotionCardScene(params: {
   scene: SignedManifestScene;
   durationSec?: number;
@@ -486,6 +619,9 @@ async function renderMotionCardScene(params: {
   totalSteps: number;
   manifestTitle: string | null;
   motionTemplate?: MotionCardTemplate;
+  fontPreset?: VideoFontPreset;
+  textSize?: VideoTextSize;
+  accentHex?: string;
   workDir: string;
   browser: PlaywrightBrowserLike;
   execFn: ExecFileFn;
@@ -498,6 +634,9 @@ async function renderMotionCardScene(params: {
     totalSteps,
     manifestTitle,
     motionTemplate,
+    fontPreset,
+    textSize,
+    accentHex,
     workDir,
     browser,
     execFn,
@@ -521,102 +660,96 @@ async function renderMotionCardScene(params: {
     manifestTitle.trim().toLowerCase() !== headlineText.trim().toLowerCase()
       ? manifestTitle.trim().slice(0, 32)
       : undefined;
+  const isLastScene = stepIndex === totalSteps - 1;
 
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  const canAnimate = typeof page.evaluate === 'function';
-
-  if (canAnimate) {
-    const framesDir = path.join(workDir, `frames-${sceneKey}`);
-    mkdirSync(framesDir, { recursive: true });
-    const cardMp4Path = path.join(workDir, `scene-${sceneKey}.mp4`);
-
-    const safeDur = Math.max(
-      1,
-      Math.min(12, Number.isFinite(effectiveDurationSec) ? effectiveDurationSec : 3),
-    );
-    const effectiveFps = Math.max(10, Math.min(15, Math.floor(90 / safeDur)));
-    const totalFrames = Math.max(12, Math.round(safeDur * effectiveFps));
-
-    try {
-      const html = renderSafeMotionCardHtml({
+  return renderHtmlFramesSceneToClip({
+    durationSec: effectiveDurationSec,
+    sceneKey,
+    workDir,
+    browser,
+    execFn,
+    buildHtml: ({ progress, durationSec: clipDur }) =>
+      renderSafeMotionCardHtml({
         headline: headlineText,
         body: cardBody,
         badgeText: promoBadgeText,
         template: motionTemplate,
-        progress: 0,
-        durationSec: safeDur,
+        fontPreset,
+        textSize,
+        accentHex,
+        progress,
+        durationSec: clipDur,
         stepIndex,
         totalSteps,
-      });
-      // Hard sandbox: block 100% of external network requests inside headless capture
-      await page.route('**/*', (route) => route.abort());
-      await page.setContent(html, { waitUntil: 'load' });
+        isLastScene,
+      }),
+  });
+}
 
-      for (let f = 0; f < totalFrames; f++) {
-        const progress =
-          totalFrames <= 1 ? 1 : Number((f / (totalFrames - 1)).toFixed(4));
-        await page.evaluate!((p: number) => {
-          document.documentElement.style.setProperty('--p', String(p));
-        }, progress);
-        const framePath = path.join(
-          framesDir,
-          `frame-${String(f + 1).padStart(4, '0')}.png`,
-        );
-        await page.screenshot({ path: framePath, type: 'png' });
-      }
-    } finally {
-      await page.close?.().catch(() => undefined);
-    }
+async function renderStudioMediaScene(params: {
+  scene: SignedManifestScene;
+  imgPath: string;
+  isNonVertical: boolean;
+  durationSec: number;
+  sceneKey: string;
+  stepIndex: number;
+  totalSteps: number;
+  manifestTitle: string | null;
+  fontPreset?: VideoFontPreset;
+  textSize?: VideoTextSize;
+  accentHex?: string;
+  workDir: string;
+  browser: PlaywrightBrowserLike;
+  execFn: ExecFileFn;
+}): Promise<ProductSceneInput> {
+  const {
+    scene,
+    imgPath,
+    isNonVertical,
+    durationSec,
+    sceneKey,
+    stepIndex,
+    totalSteps,
+    manifestTitle,
+    fontPreset,
+    textSize,
+    accentHex,
+    workDir,
+    browser,
+    execFn,
+  } = params;
 
-    try {
-      await execFn(
-        'ffmpeg',
-        buildFrameSequenceToMp4Args({
-          framesPattern: path.join(framesDir, 'frame-%04d.png'),
-          fps: effectiveFps,
-          outputPath: cardMp4Path,
-        }),
-        { shell: false },
-      );
-    } finally {
-      rmSync(framesDir, { recursive: true, force: true });
-    }
+  const imageDataUri = buildImageDataUri(imgPath);
+  const headline = scene.on_screen_text.trim() || undefined;
+  const badgeText =
+    scene.visual_type === 'locked_product_photo' && manifestTitle?.trim()
+      ? manifestTitle.trim().slice(0, 32)
+      : undefined;
+  const isLastScene = stepIndex === totalSteps - 1;
 
-    return {
-      path: cardMp4Path,
-      kind: 'video',
-      durationSec: effectiveDurationSec,
-      motionPreset: 'static_card',
-      hasAudio: false,
-    };
-  }
-
-  const cardPngPath = path.join(workDir, `scene-${sceneKey}.png`);
-  try {
-    const html = renderSafeMotionCardHtml({
-      headline: headlineText,
-      body: cardBody,
-      badgeText: promoBadgeText,
-      template: motionTemplate,
-      progress: 1,
-      durationSec: effectiveDurationSec,
-      stepIndex,
-      totalSteps,
-    });
-    // Hard sandbox: block 100% of external network requests inside headless capture
-    await page.route('**/*', (route) => route.abort());
-    await page.setContent(html, { waitUntil: 'load' });
-    await page.screenshot({ path: cardPngPath, type: 'png' });
-  } finally {
-    await page.close?.().catch(() => undefined);
-  }
-
-  return {
-    path: cardPngPath,
-    kind: 'image',
-    durationSec: effectiveDurationSec,
-    motionPreset: 'static_card',
-  };
+  return renderHtmlFramesSceneToClip({
+    durationSec,
+    sceneKey,
+    workDir,
+    browser,
+    execFn,
+    buildHtml: ({ progress, durationSec: clipDur }) =>
+      renderStudioMediaSceneHtml({
+        imageDataUri,
+        isNonVertical,
+        headline,
+        badgeText,
+        motionPreset: scene.motion_preset,
+        fontPreset,
+        textSize,
+        accentHex,
+        progress,
+        durationSec: clipDur,
+        stepIndex,
+        totalSteps,
+        isLastScene,
+      }),
+  });
 }
 
 async function finalizeBaseWithSubtitles(params: {
@@ -624,6 +757,11 @@ async function finalizeBaseWithSubtitles(params: {
   finalPath: string;
   workDir: string;
   subtitles: SubtitleSegment[];
+  subtitleStyle?: {
+    fontPreset?: VideoFontPreset;
+    textSize?: VideoTextSize;
+    highlightColorHex?: string;
+  };
   baseUploadUrl: string | null;
   fetchFn: typeof fetch;
   execFn: ExecFileFn;
@@ -638,7 +776,11 @@ async function finalizeBaseWithSubtitles(params: {
 
   if (params.subtitles.length > 0) {
     const assPath = path.join(params.workDir, 'subtitles.ass');
-    writeFileSync(assPath, buildTikTokAssSubtitle(params.subtitles), 'utf8');
+    writeFileSync(
+      assPath,
+      buildTikTokAssSubtitle(params.subtitles, params.subtitleStyle),
+      'utf8',
+    );
     await params.execFn(
       'ffmpeg',
       buildSubtitleOnlyArgs({
@@ -699,6 +841,18 @@ export async function executeRenderJob(
 
   const workDir = mkdtempSync(path.join(tmpdir(), 'tch-render-'));
   let browser: PlaywrightBrowserLike | null = null;
+  let browserLaunchFailed = false;
+  const tryEnsureBrowser = async (): Promise<PlaywrightBrowserLike | null> => {
+    if (browser) return browser;
+    if (browserLaunchFailed) return null;
+    try {
+      browser = await launchBrowser();
+      return browser;
+    } catch {
+      browserLaunchFailed = true;
+      return null;
+    }
+  };
 
   try {
     const manifestSig = signHmac(
@@ -718,6 +872,11 @@ export async function executeRenderJob(
 
     const finalPath = path.join(workDir, 'final.mp4');
     const basePath = path.join(workDir, 'base.mp4');
+    const subtitleStyle = {
+      fontPreset: manifest.fontPreset,
+      textSize: manifest.textSize,
+      highlightColorHex: manifest.subtitleColor,
+    };
     let finalSubtitles: SubtitleSegment[] = sanitizeSubtitleSegments(
       manifest.subtitles ?? [],
     );
@@ -733,7 +892,11 @@ export async function executeRenderJob(
         fetchFn,
       );
       const assPath = path.join(workDir, 'subtitles.ass');
-      writeFileSync(assPath, buildTikTokAssSubtitle(finalSubtitles), 'utf8');
+      writeFileSync(
+        assPath,
+        buildTikTokAssSubtitle(finalSubtitles, subtitleStyle),
+        'utf8',
+      );
 
       const args = buildSubtitleOnlyArgs({
         baseVideoPath: downloadedBasePath,
@@ -803,6 +966,7 @@ export async function executeRenderJob(
         finalPath,
         workDir,
         subtitles: finalSubtitles,
+        subtitleStyle,
         baseUploadUrl: manifest.baseUploadUrl,
         fetchFn,
         execFn,
@@ -820,74 +984,71 @@ export async function executeRenderJob(
           manifest.scenes.some((s) => s.narration_text.trim().length > 0);
 
         if (hasSceneNarrations) {
-          const perSceneTracks: Array<{
-            path: string | null;
-            slotDurationSec: number;
-            wordTimings: WordTiming[];
-          }> = [];
-          let anySceneTtsSucceeded = false;
-
-          for (let i = 0; i < manifest.scenes.length; i++) {
-            const scene = manifest.scenes[i];
-            const sceneText = scene.narration_text.trim();
-            const fallbackDur = Math.max(
-              1.8,
-              Number(
-                (Number.isFinite(scene.duration_sec) && scene.duration_sec > 0
-                  ? scene.duration_sec
-                  : 3
-                ).toFixed(2),
-              ),
-            );
-
-            if (!sceneText) {
-              perSceneTracks.push({
-                path: null,
-                slotDurationSec: fallbackDur,
-                wordTimings: [],
-              });
-              continue;
-            }
-
-            const sceneTtsDir = path.join(workDir, `tts-scene-${i}`);
-            mkdirSync(sceneTtsDir, { recursive: true });
-            const ttsRes = await synthesizeTts(
-              sceneText,
-              manifest.voiceId,
-              sceneTtsDir,
-              { execFileFn: execFn },
-            );
-            if ('audioPath' in ttsRes) {
-              anySceneTtsSucceeded = true;
-              const audioMeta = await probeVideoMeta(ttsRes.audioPath, execFn);
-              const maxWordSec =
-                ttsRes.wordTimings.length > 0
-                  ? Math.max(...ttsRes.wordTimings.map((w) => w.end_ms)) / 1000
-                  : 0;
-              const spokenSec =
-                audioMeta.durationSec > 0
-                  ? audioMeta.durationSec
-                  : maxWordSec > 0
-                    ? maxWordSec
-                    : fallbackDur;
-              const breathPad = i < manifest.scenes.length - 1 ? 0.3 : 0.25;
-              const slotDurationSec = Math.max(
+          const perSceneTracks = await mapWithConcurrency(
+            manifest.scenes,
+            3,
+            async (scene, i) => {
+              const sceneText = scene.narration_text.trim();
+              const fallbackDur = Math.max(
                 1.8,
-                Number((spokenSec + breathPad).toFixed(2)),
+                Number(
+                  (Number.isFinite(scene.duration_sec) && scene.duration_sec > 0
+                    ? scene.duration_sec
+                    : 3
+                  ).toFixed(2),
+                ),
               );
-              perSceneTracks.push({
-                path: ttsRes.audioPath,
-                slotDurationSec,
-                wordTimings: ttsRes.wordTimings,
-              });
-            } else {
-              perSceneTracks.push({
-                path: null,
+
+              if (!sceneText) {
+                return {
+                  path: null as string | null,
+                  slotDurationSec: fallbackDur,
+                  wordTimings: [] as WordTiming[],
+                  succeeded: false,
+                };
+              }
+
+              const sceneTtsDir = path.join(workDir, `tts-scene-${i}`);
+              mkdirSync(sceneTtsDir, { recursive: true });
+              const ttsRes = await synthesizeTts(
+                sceneText,
+                manifest.voiceId,
+                sceneTtsDir,
+                { execFileFn: execFn },
+              );
+              if ('audioPath' in ttsRes) {
+                const audioMeta = await probeVideoMeta(ttsRes.audioPath, execFn);
+                const maxWordSec =
+                  ttsRes.wordTimings.length > 0
+                    ? Math.max(...ttsRes.wordTimings.map((w) => w.end_ms)) / 1000
+                    : 0;
+                const spokenSec =
+                  audioMeta.durationSec > 0
+                    ? audioMeta.durationSec
+                    : maxWordSec > 0
+                      ? maxWordSec
+                      : fallbackDur;
+                const breathPad = i < manifest.scenes.length - 1 ? 0.3 : 0.25;
+                const slotDurationSec = Math.max(
+                  1.8,
+                  Number((spokenSec + breathPad).toFixed(2)),
+                );
+                return {
+                  path: ttsRes.audioPath,
+                  slotDurationSec,
+                  wordTimings: ttsRes.wordTimings,
+                  succeeded: true,
+                };
+              }
+              return {
+                path: null as string | null,
                 slotDurationSec: fallbackDur,
-                wordTimings: [],
-              });
-            }
-          }
+                wordTimings: [] as WordTiming[],
+                succeeded: false,
+              };
+            },
+          );
+          const anySceneTtsSucceeded = perSceneTracks.some((t) => t.succeeded);
 
           if (anySceneTtsSucceeded) {
             const slotDurs = perSceneTracks.map((t) => t.slotDurationSec);
@@ -971,49 +1132,67 @@ export async function executeRenderJob(
         }
       }
 
-      const sceneInputs: ProductSceneInput[] = [];
+      // Pre-launch Playwright once before concurrent scene processing to avoid double launches.
+      const hasMandatoryMotionCard = manifest.scenes.some(
+        (s) => s.visual_type === 'html_motion_card' || !s.downloadUrl,
+      );
+      const hasImageStudioScene = manifest.scenes.some(
+        (s) =>
+          s.visual_type !== 'user_clip' &&
+          s.visual_type !== 'html_motion_card' &&
+          Boolean(s.downloadUrl),
+      );
+      if (hasMandatoryMotionCard && !browser) {
+        browser = await launchBrowser();
+      } else if (hasImageStudioScene) {
+        await tryEnsureBrowser();
+      }
 
-      for (let i = 0; i < manifest.scenes.length; i++) {
-        const scene = manifest.scenes[i];
-        const effectiveDurationSec =
-          syncedVisualDurationsSec?.[i] ?? scene.duration_sec;
-        const needsMotionCard =
-          scene.visual_type === 'html_motion_card' || !scene.downloadUrl;
+      const sceneInputs: ProductSceneInput[] = await mapWithConcurrency(
+        manifest.scenes,
+        2,
+        async (scene, i) => {
+          const effectiveDurationSec =
+            syncedVisualDurationsSec?.[i] ?? scene.duration_sec;
+          const needsMotionCard =
+            scene.visual_type === 'html_motion_card' || !scene.downloadUrl;
 
-        if (needsMotionCard) {
-          if (!browser) {
-            browser = await launchBrowser();
+          if (needsMotionCard) {
+            return renderMotionCardScene({
+              scene,
+              durationSec: effectiveDurationSec,
+              sceneKey: String(i),
+              stepIndex: i,
+              totalSteps: manifest.scenes.length,
+              manifestTitle: manifest.title,
+              motionTemplate: manifest.motionTemplate,
+              fontPreset: manifest.fontPreset,
+              textSize: manifest.textSize,
+              accentHex: manifest.accentColor,
+              workDir,
+              browser: browser!,
+              execFn,
+            });
           }
-          const cardScene = await renderMotionCardScene({
-            scene,
-            durationSec: effectiveDurationSec,
-            sceneKey: String(i),
-            stepIndex: i,
-            totalSteps: manifest.scenes.length,
-            manifestTitle: manifest.title,
-            motionTemplate: manifest.motionTemplate,
-            workDir,
-            browser,
-            execFn,
-          });
-          sceneInputs.push(cardScene);
-        } else if (scene.visual_type === 'user_clip') {
-          const clipPath = await downloadSignedAssetWithDetectedExt(
-            scene.downloadUrl!,
-            workDir,
-            `scene-${i}`,
-            fetchFn,
-            { fallbackExt: 'mp4' },
-          );
-          const clipMeta = await probeVideoMeta(clipPath, execFn);
-          sceneInputs.push({
-            path: clipPath,
-            kind: 'video',
-            durationSec: effectiveDurationSec,
-            motionPreset: scene.motion_preset,
-            hasAudio: clipMeta.hasAudio,
-          });
-        } else {
+
+          if (scene.visual_type === 'user_clip') {
+            const clipPath = await downloadSignedAssetWithDetectedExt(
+              scene.downloadUrl!,
+              workDir,
+              `scene-${i}`,
+              fetchFn,
+              { fallbackExt: 'mp4' },
+            );
+            const clipMeta = await probeVideoMeta(clipPath, execFn);
+            return {
+              path: clipPath,
+              kind: 'video',
+              durationSec: effectiveDurationSec,
+              motionPreset: scene.motion_preset,
+              hasAudio: clipMeta.hasAudio,
+            };
+          }
+
           const imgPath = await downloadSignedAssetWithDetectedExt(
             scene.downloadUrl!,
             workDir,
@@ -1028,15 +1207,33 @@ export async function executeRenderJob(
             imgMeta.width > 0 &&
             imgMeta.height > 0 &&
             imgMeta.width / imgMeta.height > 0.65;
-          sceneInputs.push({
+          if (browser) {
+            return renderStudioMediaScene({
+              scene,
+              imgPath,
+              isNonVertical,
+              durationSec: effectiveDurationSec,
+              sceneKey: String(i),
+              stepIndex: i,
+              totalSteps: manifest.scenes.length,
+              manifestTitle: manifest.title,
+              fontPreset: manifest.fontPreset,
+              textSize: manifest.textSize,
+              accentHex: manifest.accentColor,
+              workDir,
+              browser,
+              execFn,
+            });
+          }
+          return {
             path: imgPath,
             kind: 'image',
             durationSec: effectiveDurationSec,
             motionPreset: scene.motion_preset,
             blurBackdrop: isNonVertical,
-          });
-        }
-      }
+          };
+        },
+      );
 
       if (sceneInputs.length === 0) {
         if (!browser) {
@@ -1058,6 +1255,9 @@ export async function executeRenderJob(
           totalSteps: 1,
           manifestTitle: manifest.title,
           motionTemplate: manifest.motionTemplate,
+          fontPreset: manifest.fontPreset,
+          textSize: manifest.textSize,
+          accentHex: manifest.accentColor,
           workDir,
           browser,
           execFn,
@@ -1118,6 +1318,7 @@ export async function executeRenderJob(
         finalPath,
         workDir,
         subtitles: finalSubtitles,
+        subtitleStyle,
         baseUploadUrl: manifest.baseUploadUrl,
         fetchFn,
         execFn,

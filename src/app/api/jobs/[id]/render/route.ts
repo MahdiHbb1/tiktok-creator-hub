@@ -60,6 +60,10 @@ export async function POST(
         subtitles: body.subtitles,
         transitionPreset: body.transitionPreset,
         motionTemplate: body.motionTemplate,
+        fontPreset: body.fontPreset,
+        textSize: body.textSize,
+        accentColor: body.accentColor,
+        subtitleColor: body.subtitleColor,
       }),
     );
 

@@ -19,15 +19,26 @@ import {
   formatCleanCaptionForCopy,
   formatMsToTimestamp,
   PUBLISH_MODE_OPTIONS,
+  VIDEO_FONT_OPTIONS,
+  VIDEO_SUBTITLE_COLOR_PRESETS,
+  VIDEO_TEXT_SIZE_OPTIONS,
   type JobStatusValue,
   type JobSubtitleDto,
   type PublishModeValue,
+  type VideoFontPresetValue,
+  type VideoTextSizeValue,
 } from '@/lib/ui/creator-labels';
 
 export interface PublishFormPayload {
   provider: 'buffer' | 'manual_share';
   publishMode: PublishModeValue;
   scheduledAt: string;
+}
+
+export interface SubtitleStyleOptions {
+  fontPreset?: VideoFontPresetValue;
+  textSize?: VideoTextSizeValue;
+  subtitleColor?: string;
 }
 
 export interface VideoPreviewAndSubtitleEditorProps {
@@ -44,7 +55,10 @@ export interface VideoPreviewAndSubtitleEditorProps {
   bufferConnected?: boolean;
   defaultPublishMode?: PublishModeValue;
   subtitles: JobSubtitleDto[];
-  onSaveSubtitles: (subtitles: JobSubtitleDto[]) => void | Promise<void>;
+  onSaveSubtitles: (
+    subtitles: JobSubtitleDto[],
+    styleOpts?: SubtitleStyleOptions,
+  ) => void | Promise<void>;
   onPublish: (payload: PublishFormPayload) => void | Promise<void>;
   onMarkPublished?: () => void | Promise<void>;
   onSaveStyleSample?: () => void | Promise<void>;
@@ -94,6 +108,10 @@ export function VideoPreviewAndSubtitleEditor({
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [subFontPreset, setSubFontPreset] =
+    useState<VideoFontPresetValue>('jakarta');
+  const [subTextSize, setSubTextSize] = useState<VideoTextSizeValue>('md');
+  const [subColor, setSubColor] = useState<string>('#FFE500');
 
   useEffect(() => {
     setEditedSubtitles(
@@ -355,10 +373,133 @@ export function VideoPreviewAndSubtitleEditor({
           </ul>
         )}
 
+        <div className="space-y-2.5 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-3">
+          <p className="text-xs font-bold text-[#18181B]">
+            Gaya Subtitle (Font, Ukuran & Warna)
+          </p>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label
+                htmlFor="subtitle-font-preset"
+                className="block text-[11px] font-semibold text-[#57534E]"
+              >
+                Font Subtitle
+              </label>
+              <select
+                id="subtitle-font-preset"
+                value={subFontPreset}
+                disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
+                onChange={(e) =>
+                  setSubFontPreset(e.target.value as VideoFontPresetValue)
+                }
+                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-xs text-[#18181B] disabled:opacity-60"
+              >
+                {VIDEO_FONT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <span className="block text-[11px] font-semibold text-[#57534E]">
+                Ukuran Subtitle
+              </span>
+              <div
+                role="group"
+                aria-label="Ukuran Subtitle"
+                className="grid grid-cols-3 gap-1"
+              >
+                {VIDEO_TEXT_SIZE_OPTIONS.map((opt) => {
+                  const active = subTextSize === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
+                      onClick={() => setSubTextSize(opt.value)}
+                      className={`min-h-[44px] rounded-xl border px-2 py-1.5 text-xs font-bold ${
+                        active
+                          ? 'border-[#18181B] bg-[#18181B] text-white'
+                          : 'border-[#D6D3D1] bg-white text-[#18181B]'
+                      } disabled:opacity-60`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-[#57534E]">
+                Warna Teks Subtitle
+              </span>
+              <span className="font-mono text-[11px] text-[#57534E]">
+                {subColor.toUpperCase()}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {VIDEO_SUBTITLE_COLOR_PRESETS.map((preset) => {
+                const active = subColor.toUpperCase() === preset.hex.toUpperCase();
+                return (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    aria-label={`Warna Subtitle ${preset.label}`}
+                    aria-pressed={active}
+                    disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
+                    onClick={() => setSubColor(preset.hex)}
+                    className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                      active
+                        ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
+                        : 'border-black/10 hover:border-black/25'
+                    } disabled:opacity-60`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      style={{ backgroundColor: preset.hex }}
+                      className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
+                    />
+                  </button>
+                );
+              })}
+              <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+                <input
+                  type="color"
+                  aria-label="Warna Subtitle Kustom"
+                  disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
+                  value={subColor}
+                  onChange={(e) => setSubColor(e.target.value)}
+                  className="h-5 w-5 cursor-pointer rounded-full border-0 bg-transparent p-0"
+                />
+                <span>Kustom</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
         <button
           type="button"
           disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
-          onClick={() => void onSaveSubtitles(editedSubtitles)}
+          onClick={() => {
+            const hasCustomStyle =
+              subFontPreset !== 'jakarta' ||
+              subTextSize !== 'md' ||
+              subColor.toUpperCase() !== '#FFE500';
+            if (hasCustomStyle) {
+              void onSaveSubtitles(editedSubtitles, {
+                fontPreset: subFontPreset,
+                textSize: subTextSize,
+                subtitleColor: subColor,
+              });
+            } else {
+              void onSaveSubtitles(editedSubtitles);
+            }
+          }}
           className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#18181B] bg-white px-4 py-2.5 text-xs font-bold text-[#18181B] hover:bg-[#FAF9F6] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <SubtitlesIcon className="h-4 w-4" />

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
@@ -192,8 +192,49 @@ describe('ffmpeg-commands', () => {
     expect(seqArgs).toContain('24');
     expect(seqArgs).toContain('/tmp/frames/frame-%04d.png');
     expect(seqArgs).toContain('libx264');
+    expect(seqArgs).toContain('ultrafast');
     expect(seqArgs).toContain('yuv420p');
     expect(seqArgs[seqArgs.length - 1]).toBe('/tmp/card-anim.mp4');
+
+    expect(nativeXfadeArgs).toContain('veryfast');
+    const vlogArgs = buildVlogAutoTrimArgs({
+      inputPath: '/tmp/vlog.mp4',
+      keepSegments: [{ start: 0, end: 3 }],
+      outputPath: '/tmp/vlog-out.mp4',
+    });
+    expect(vlogArgs).toContain('veryfast');
+
+    const workflowYml = readFileSync('.github/workflows/render-video.yml', 'utf8');
+    expect(workflowYml).toContain('/tmp/render-venv');
+    expect(workflowYml).toContain('/tmp/pw-runner');
+    expect(workflowYml).toContain('NODE_PATH: /tmp/pw-runner/node_modules');
+  });
+
+  it('mixes subtle copyright-free ambient BGM pad for edge_tts/creator_voice_note by default and respects enableAmbientBgm: false', () => {
+    const bgmArgs = buildProductPromoArgs({
+      imagePaths: ['/tmp/s1.jpg'],
+      durationsSec: [4],
+      audioMode: 'edge_tts',
+      audioPath: '/tmp/vo.m4a',
+      outputPath: '/tmp/out-bgm.mp4',
+    });
+    const bgmFc = bgmArgs[bgmArgs.indexOf('-filter_complex') + 1];
+    expect(bgmFc).toContain('sine=frequency=220');
+    expect(bgmFc).toContain('lowpass=f=420');
+    expect(bgmFc).toContain('amix=inputs=2:duration=first:dropout_transition=0:normalize=0');
+    expect(bgmFc).toContain('apad[aout]');
+
+    const noBgmArgs = buildProductPromoArgs({
+      imagePaths: ['/tmp/s1.jpg'],
+      durationsSec: [4],
+      audioMode: 'edge_tts',
+      audioPath: '/tmp/vo.m4a',
+      enableAmbientBgm: false,
+      outputPath: '/tmp/out-nobgm.mp4',
+    });
+    const noBgmFc = noBgmArgs[noBgmArgs.indexOf('-filter_complex') + 1];
+    expect(noBgmFc).not.toContain('sine=');
+    expect(noBgmFc).not.toContain('amix=');
   });
 });
 
@@ -220,10 +261,18 @@ describe('tts-edge', () => {
 
       const okRes = await synthesizeWithEdgeTts('Kopi', 'id-ID-GadisNeural', workDir, { execFileFn: execOk });
       expect('audioPath' in okRes).toBe(true);
+      expect(execOk).toHaveBeenCalledTimes(1);
+      expect(execOk.mock.calls[0][1]).toContain('--rate=+8%');
       if ('audioPath' in okRes) {
         expect(okRes.wordTimings).toHaveLength(1);
         expect(okRes.wordTimings[0].word).toBe('Kopi');
       }
+
+      await synthesizeWithEdgeTts('Kopi', 'id-ID-GadisNeural', workDir, {
+        execFileFn: execOk,
+        rate: '+15%',
+      });
+      expect(execOk.mock.calls[1][1]).toContain('--rate=+15%');
 
       const failRes = await synthesizeWithEdgeTts('Kopi', 'id-ID-GadisNeural', workDir, {
         execFileFn: async () => {
@@ -865,20 +914,21 @@ describe('worker/render sandbox & least-privilege execution', () => {
     );
 
     expect(res.status).toBe('succeeded');
-    expect(capturedHtml).toHaveLength(1);
+    expect(capturedHtml).toHaveLength(2);
     expect(capturedHtml[0]).toContain('data-template="promo_price_drop"');
+    expect(capturedHtml[1]).toContain('data-layout="cinematic_fullbleed"');
     expect(capturedHtml[0]).not.toContain('<script>');
-    expect(progressValues.length).toBeGreaterThanOrEqual(12);
+    expect(progressValues.length).toBeGreaterThanOrEqual(48);
     expect(progressValues[0]).toBe(0);
     expect(progressValues[progressValues.length - 1]).toBe(1);
-    expect(pageCloseMock).toHaveBeenCalledTimes(1);
+    expect(pageCloseMock).toHaveBeenCalledTimes(2);
 
-    // First FFmpeg call encodes the captured PNG frame sequence into an MP4 clip
+    // First FFmpeg call encodes the captured 24fps JPEG frame sequence into an MP4 clip
     const frameEncodeCall = ffmpegCalls.find((a) => a.includes('-framerate'));
     expect(frameEncodeCall).toBeDefined();
-    expect(frameEncodeCall!.some((a) => a.includes('frame-%04d.png'))).toBe(true);
+    expect(frameEncodeCall!.some((a) => a.includes('frame-%04d.jpg'))).toBe(true);
 
-    // Second FFmpeg call stitches scenes using xfade=transition=slideleft
+    // Final FFmpeg call stitches scenes using xfade=transition=slideleft
     const stitchCall = ffmpegCalls.find((a) => a.includes('-filter_complex'));
     expect(stitchCall).toBeDefined();
     const fc = stitchCall![stitchCall!.indexOf('-filter_complex') + 1];
@@ -1049,9 +1099,13 @@ describe('worker/render sandbox & least-privilege execution', () => {
     expect(ttsCalls[1].text).toBe('Pakai Airboom Pro biar kerja tenang.');
     expect(ttsCalls[0].outDir).not.toBe(ttsCalls[1].outDir);
 
-    // Motion card omits duplicate spoken narration body when subtitles are burned in
-    expect(capturedHtml).toHaveLength(1);
+    // Motion card omits duplicate spoken narration body, AND square photo renders via Studio Product Spotlight
+    expect(capturedHtml).toHaveLength(2);
     expect(capturedHtml[0]).not.toContain('Susah fokus gara-gara sekitar berisik?');
+    expect(capturedHtml[1]).toContain('data-layout="product_spotlight"');
+    expect(capturedHtml[1]).toContain('object-fit: contain');
+    expect(capturedHtml[1]).toContain('4 in 1 Touch Sensor');
+    expect(capturedHtml[1]).toContain('Cek Keranjang Kuning');
 
     // Audio concat FFmpeg call normalizes & pads slots (2.2+0.3=2.5s and 3.1+0.25=3.35s)
     const audioConcatCall = ffmpegCalls.find((a) =>
@@ -1062,15 +1116,14 @@ describe('worker/render sandbox & least-privilege execution', () => {
     expect(audioFc).toContain('atrim=start=0:end=2.5');
     expect(audioFc).toContain('atrim=start=0:end=3.35');
 
-    // Main video stitch uses anti-crop blurBackdrop on square locked_product_photo AND exact xfade offset 2.5s
+    // Main video stitch uses xfade offset 2.5s and includes subtle ambient BGM mix
     const videoStitchCall = ffmpegCalls.find((a) =>
       a.some((arg) => arg.includes('xfade=transition=fade')),
     );
     expect(videoStitchCall).toBeDefined();
     const videoFc = videoStitchCall![videoStitchCall!.indexOf('-filter_complex') + 1];
-    expect(videoFc).toContain('boxblur=');
-    expect(videoFc).toContain('scale=1000:1240:force_original_aspect_ratio=decrease');
     expect(videoFc).toContain('xfade=transition=fade:duration=0.4:offset=2.5');
+    expect(videoFc).toContain('amix=inputs=2');
 
     // Subtitles are chunked into <=3 words AND Scene 1 subtitles start at exact 2500ms cut boundary
     const subs = callbackBodies[0].subtitles_json as Array<{
@@ -1085,5 +1138,214 @@ describe('worker/render sandbox & least-privilege execution', () => {
     const scene1FirstSub = subs.find((s) => s.text.startsWith('Pakai'));
     expect(scene1FirstSub).toBeDefined();
     expect(scene1FirstSub!.start_ms).toBe(2500);
+  });
+
+  it('falls back gracefully to FFmpeg anti-crop blurBackdrop when Playwright browser launch fails for photo scenes', async () => {
+    const secret = 'r'.repeat(32);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const manifest = {
+      jobId: '55555555-5555-4555-8555-555555555577',
+      renderRunId: '77777777-7777-4777-8777-777777777777',
+      creatorId: '11111111-1111-4111-8111-111111111111',
+      mode: 'product_promo' as const,
+      audioMode: 'silent_or_native' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Fallback Foto',
+      hookText: 'Hook',
+      voiceoverScript: '',
+      isAigc: false,
+      uploadPath: 'c1/j77/final.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: null,
+      baseUploadUrl: null,
+      baseVideoDownloadUrl: null,
+      scenes: [
+        {
+          id: 'sc-square',
+          scene_index: 0,
+          duration_sec: 4,
+          narration_text: '',
+          on_screen_text: 'Produk',
+          visual_type: 'locked_product_photo' as const,
+          motion_preset: 'zoom_in' as const,
+          downloadUrl: 'https://storage.test/download/square.png',
+        },
+      ],
+      inputs: [],
+      subtitles: [],
+      expiresInSec: 900,
+    };
+
+    const ffmpegCalls: string[][] = [];
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      if (url.includes('/download/square.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[]) => {
+      if (cmd === 'ffprobe') {
+        return { stdout: '{"format":{"duration":"4.0"},"streams":[{"codec_type":"video","width":1000,"height":1000}]}', stderr: '' };
+      }
+      if (cmd === 'ffmpeg') {
+        ffmpegCalls.push(args);
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') writeFileSync(outPath, Buffer.from('MP4'));
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: manifest.jobId,
+        renderRunId: manifest.renderRunId,
+        manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=j&render_run_id=r',
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      {
+        fetchFn: fakeFetch as unknown as typeof fetch,
+        execFileFn: fakeExec,
+        launchBrowserFn: async () => {
+          throw new Error('Playwright unavailable');
+        },
+      },
+    );
+
+    expect(res.status).toBe('succeeded');
+    const fc = ffmpegCalls[0][ffmpegCalls[0].indexOf('-filter_complex') + 1];
+    expect(fc).toContain('boxblur=');
+    expect(fc).toContain('scale=1000:1240:force_original_aspect_ratio=decrease');
+  });
+
+  it('forwards fontPreset, textSize, accentColor, and subtitleColor into Playwright HTML frames and ASS subtitles', async () => {
+    const secret = 'r'.repeat(32);
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const styledManifest = {
+      jobId: '55555555-5555-4555-8555-555555555588',
+      renderRunId: '77777777-7777-4777-8777-777777777788',
+      creatorId: '11111111-1111-4111-8111-111111111111',
+      mode: 'product_promo' as const,
+      audioMode: 'silent_or_native' as const,
+      renderKind: 'full' as const,
+      voiceId: 'id-ID-GadisNeural',
+      title: 'Kopi Custom',
+      hookText: 'Kopi Tubruk',
+      voiceoverScript: '',
+      isAigc: false,
+      uploadPath: 'c1/j88/final.mp4',
+      uploadUrl: 'https://storage.test/upload/final.mp4',
+      baseUploadPath: null,
+      baseUploadUrl: null,
+      baseVideoDownloadUrl: null,
+      fontPreset: 'editorial_serif' as const,
+      textSize: 'lg' as const,
+      accentColor: '#0EA5E9',
+      subtitleColor: '#4ADE80',
+      motionTemplate: 'kinetic_hook' as const,
+      scenes: [
+        {
+          id: 'sc-card',
+          scene_index: 0,
+          duration_sec: 1.5,
+          narration_text: 'Nikmat pagi hari.',
+          on_screen_text: 'Kopi Tubruk',
+          visual_type: 'html_motion_card' as const,
+          motion_preset: 'static_card' as const,
+          downloadUrl: null,
+        },
+      ],
+      inputs: [],
+      subtitles: [
+        {
+          segment_index: 0,
+          start_ms: 0,
+          end_ms: 1400,
+          text: 'Nikmat pagi hari.',
+          words_json: [],
+        },
+      ],
+      expiresInSec: 900,
+    };
+
+    const capturedHtmls: string[] = [];
+    let capturedAssContent = '';
+    const fakeBrowser = {
+      async newPage() {
+        return {
+          async setViewportSize() {},
+          async route() {},
+          async setContent(html: string) {
+            capturedHtmls.push(html);
+          },
+          async evaluate() {},
+          async screenshot({ path: out }: { path: string }) {
+            const buf = Buffer.from(pngBytes);
+            writeFileSync(out, buf);
+            return buf;
+          },
+          async close() {},
+        };
+      },
+      async close() {},
+    };
+
+    const fakeFetch = vi.fn().mockImplementation(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/internal/render-manifest')) {
+        return new Response(JSON.stringify(styledManifest), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const fakeExec = vi.fn().mockImplementation(async (cmd: string, args: string[]) => {
+      if (cmd === 'ffmpeg') {
+        const assIdx = args.indexOf('-vf');
+        if (assIdx >= 0 && args[assIdx + 1]?.startsWith('ass=')) {
+          const assPath = args[assIdx + 1]
+            .slice(4)
+            .replace(/^'+|'+$/g, '')
+            .replace(/\\:/g, ':');
+          if (assPath && !capturedAssContent) {
+            capturedAssContent = (await import('node:fs')).readFileSync(assPath, 'utf8');
+          }
+        }
+        const outPath = args[args.length - 1];
+        if (outPath && outPath !== '-') writeFileSync(outPath, Buffer.from('MP4'));
+      }
+      if (cmd === 'ffprobe') {
+        return { stdout: '{"format":{"duration":"1.5"},"streams":[{"codec_type":"video"}]}', stderr: '' };
+      }
+      return { stdout: '', stderr: '' };
+    });
+
+    const res = await executeRenderJob(
+      {
+        jobId: styledManifest.jobId,
+        renderRunId: styledManifest.renderRunId,
+        manifestUrl: 'https://app.example.test/api/internal/render-manifest?job_id=j&render_run_id=r',
+        callbackUrl: 'https://app.example.test/api/internal/render-callback',
+        renderCallbackSecret: secret,
+      },
+      {
+        fetchFn: fakeFetch as unknown as typeof fetch,
+        execFileFn: fakeExec,
+        launchBrowserFn: async () => fakeBrowser,
+      },
+    );
+
+    expect(res.status).toBe('succeeded');
+    expect(capturedHtmls.length).toBeGreaterThanOrEqual(1);
+    expect(capturedHtmls[0]).toContain('data-font="editorial_serif"');
+    expect(capturedHtmls[0]).toContain('data-size="lg"');
+    expect(capturedHtmls[0]).toContain('#0EA5E9');
+
+    expect(capturedAssContent).toContain(',DejaVu Serif,63,&H0080DE4A,');
   });
 });

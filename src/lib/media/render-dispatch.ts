@@ -24,7 +24,11 @@ import {
 import type { SubtitleSegment } from '@/lib/media/ass-subtitle';
 import {
   MOTION_CARD_TEMPLATES,
+  VIDEO_FONT_PRESETS,
+  VIDEO_TEXT_SIZES,
   type MotionCardTemplate,
+  type VideoFontPreset,
+  type VideoTextSize,
 } from '@/lib/media/motion-card-html';
 import { signHmac, verifyHmac } from '@/lib/security/crypto';
 import {
@@ -61,6 +65,12 @@ export type SceneTransitionValue = (typeof SCENE_TRANSITION_VALUES)[number];
 export const RenderKindSchema = z.enum(['full', 'subtitle_only']);
 export const SceneTransitionPresetSchema = z.enum(SCENE_TRANSITION_VALUES);
 export const MotionCardTemplateSchema = z.enum(MOTION_CARD_TEMPLATES);
+export const VideoFontPresetSchema = z.enum(VIDEO_FONT_PRESETS);
+export const VideoTextSizeSchema = z.enum(VIDEO_TEXT_SIZES);
+export const HexColorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'Warna harus format hex #RRGGBB.');
 
 export const SubtitleWordSchema = z
   .object({
@@ -93,12 +103,24 @@ export const RenderDispatchBodySchema = z
     transition_preset: SceneTransitionPresetSchema.optional(),
     motionTemplate: MotionCardTemplateSchema.optional(),
     motion_template: MotionCardTemplateSchema.optional(),
+    fontPreset: VideoFontPresetSchema.optional(),
+    font_preset: VideoFontPresetSchema.optional(),
+    textSize: VideoTextSizeSchema.optional(),
+    text_size: VideoTextSizeSchema.optional(),
+    accentColor: HexColorSchema.optional(),
+    accent_color: HexColorSchema.optional(),
+    subtitleColor: HexColorSchema.optional(),
+    subtitle_color: HexColorSchema.optional(),
   })
   .transform((val) => ({
     renderKind: val.renderKind ?? val.render_kind ?? 'full',
     subtitles: val.subtitles,
     transitionPreset: val.transitionPreset ?? val.transition_preset,
     motionTemplate: val.motionTemplate ?? val.motion_template,
+    fontPreset: val.fontPreset ?? val.font_preset,
+    textSize: val.textSize ?? val.text_size,
+    accentColor: val.accentColor ?? val.accent_color,
+    subtitleColor: val.subtitleColor ?? val.subtitle_color,
   }));
 
 export const RenderCallbackBodySchema = z
@@ -171,6 +193,10 @@ export interface BuildManifestInput {
   baseVideoPath?: string | null;
   transitionPreset?: SceneTransitionValue;
   motionTemplate?: MotionCardTemplate;
+  fontPreset?: VideoFontPreset;
+  textSize?: VideoTextSize;
+  accentColor?: string;
+  subtitleColor?: string;
   scenes: ManifestSceneInput[];
   inputs?: ManifestJobInputItem[];
   subtitles: SubtitleSegment[];
@@ -237,6 +263,10 @@ export interface SignedRenderManifest {
   baseVideoDownloadUrl: string | null;
   transitionPreset?: SceneTransitionValue;
   motionTemplate?: MotionCardTemplate;
+  fontPreset?: VideoFontPreset;
+  textSize?: VideoTextSize;
+  accentColor?: string;
+  subtitleColor?: string;
   scenes: SignedManifestScene[];
   inputs: SignedManifestInputItem[];
   subtitles: SubtitleSegment[];
@@ -279,6 +309,10 @@ export interface DispatchDeps {
   subtitles?: SubtitleSegment[];
   transitionPreset?: SceneTransitionValue;
   motionTemplate?: MotionCardTemplate;
+  fontPreset?: VideoFontPreset;
+  textSize?: VideoTextSize;
+  accentColor?: string;
+  subtitleColor?: string;
   transitionJobToRendering: (
     jobId: string,
     creatorId: string,
@@ -554,6 +588,10 @@ export async function buildSignedRenderManifest(
     baseVideoDownloadUrl,
     ...(input.transitionPreset ? { transitionPreset: input.transitionPreset } : {}),
     ...(input.motionTemplate ? { motionTemplate: input.motionTemplate } : {}),
+    ...(input.fontPreset ? { fontPreset: input.fontPreset } : {}),
+    ...(input.textSize ? { textSize: input.textSize } : {}),
+    ...(input.accentColor ? { accentColor: input.accentColor } : {}),
+    ...(input.subtitleColor ? { subtitleColor: input.subtitleColor } : {}),
     scenes,
     inputs,
     subtitles,
@@ -784,6 +822,18 @@ export async function dispatchRenderRun(
   if (deps.motionTemplate) {
     manifestParams.set('motion_template', deps.motionTemplate);
   }
+  if (deps.fontPreset && deps.fontPreset !== 'jakarta') {
+    manifestParams.set('font', deps.fontPreset);
+  }
+  if (deps.textSize && deps.textSize !== 'md') {
+    manifestParams.set('text_size', deps.textSize);
+  }
+  if (deps.accentColor) {
+    manifestParams.set('accent_color', deps.accentColor);
+  }
+  if (deps.subtitleColor) {
+    manifestParams.set('subtitle_color', deps.subtitleColor);
+  }
   const manifestUrl = `${baseUrl}/api/internal/render-manifest?${manifestParams.toString()}`;
   const callbackUrl = `${baseUrl}/api/internal/render-callback`;
 
@@ -834,6 +884,10 @@ export function createSupabaseRenderDispatchDeps(
     subtitles?: SubtitleSegment[];
     transitionPreset?: SceneTransitionValue;
     motionTemplate?: MotionCardTemplate;
+    fontPreset?: VideoFontPreset;
+    textSize?: VideoTextSize;
+    accentColor?: string;
+    subtitleColor?: string;
   },
 ): DispatchDeps {
   return {
@@ -841,6 +895,10 @@ export function createSupabaseRenderDispatchDeps(
     subtitles: opts?.subtitles,
     transitionPreset: opts?.transitionPreset,
     motionTemplate: opts?.motionTemplate,
+    fontPreset: opts?.fontPreset,
+    textSize: opts?.textSize,
+    accentColor: opts?.accentColor,
+    subtitleColor: opts?.subtitleColor,
     async fetchOwnedJob(jobId, creatorId) {
       return fetchOwnedJobOrThrow(admin, jobId, creatorId);
     },

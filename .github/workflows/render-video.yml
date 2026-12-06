@@ -45,15 +45,12 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Cache Python and Playwright binaries
+      - name: Cache Python virtualenv
+        id: cache-venv
         uses: actions/cache@v4
         with:
-          path: |
-            ~/.cache/pip
-            ~/.cache/ms-playwright
-          key: render-tools-${{ runner.os }}-py311-v1
-          restore-keys: |
-            render-tools-${{ runner.os }}-py311-
+          path: /tmp/render-venv
+          key: render-venv-${{ runner.os }}-py311-v2
 
       - name: Ensure FFmpeg and install free Python TTS/STT tools
         run: |
@@ -61,12 +58,27 @@ jobs:
             sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update
             sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y ffmpeg
           fi
-          pip install --prefer-binary edge-tts faster-whisper
+          if [ "${{ steps.cache-venv.outputs.cache-hit }}" != "true" ]; then
+            python3 -m venv /tmp/render-venv
+            /tmp/render-venv/bin/pip install --no-cache-dir --prefer-binary edge-tts faster-whisper
+          fi
+          echo "/tmp/render-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Playwright and Chromium binaries
+        id: cache-pw
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/pw-runner
+            ~/.cache/ms-playwright
+          key: render-playwright-${{ runner.os }}-v2
 
       - name: Install Playwright Chromium for HTML motion cards
+        if: steps.cache-pw.outputs.cache-hit != 'true'
         run: |
-          npm install --no-save playwright
-          npx playwright install chromium
+          mkdir -p /tmp/pw-runner
+          npm --prefix /tmp/pw-runner install --no-audit --no-fund playwright
+          /tmp/pw-runner/node_modules/.bin/playwright install chromium
 
       - name: Execute stateless render worker
         env:
@@ -74,5 +86,6 @@ jobs:
           RENDER_RUN_ID: ${{ inputs.render_run_id }}
           MANIFEST_URL: ${{ inputs.manifest_url }}
           CALLBACK_URL: ${{ inputs.callback_url }}
+          NODE_PATH: /tmp/pw-runner/node_modules
           RENDER_CALLBACK_SECRET: ${{ secrets.RENDER_CALLBACK_SECRET }}
         run: npx tsx worker/render.ts

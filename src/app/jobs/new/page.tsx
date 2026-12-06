@@ -29,6 +29,11 @@ import {
   type MarketingAngle,
 } from '@/lib/prompt/affiliate-strategy';
 import {
+  getCachedJson,
+  invalidateClientCache,
+  setCachedJson,
+} from '@/lib/ui/client-cache';
+import {
   apiFetch,
   ApiUnauthorizedError,
   ASSIST_CHANGED_EVENT,
@@ -64,10 +69,29 @@ const ALLOWED_VIDEO_MIMES = new Set([
 
 export default function NewJobPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [assets, setAssets] = useState<CreatorAssetDto[]>([]);
-  const [mode, setMode] = useState<CreatorModeValue>('product_promo');
-  const [audioMode, setAudioMode] = useState<AudioModeValue>('silent_or_native');
+  const cachedProfile = getCachedJson<{ profile: CreatorProfileDto }>(
+    '/api/creator/profile',
+  )?.profile;
+  const cachedAssets = getCachedJson<{ assets: CreatorAssetDto[] }>(
+    '/api/creator/assets',
+  )?.assets;
+  const initialMode: CreatorModeValue =
+    cachedProfile?.default_mode ?? 'product_promo';
+  const initialAudioMode: AudioModeValue = cachedProfile
+    ? !cachedProfile.onboarding_completed &&
+      cachedProfile.default_mode === 'product_promo'
+      ? 'silent_or_native'
+      : cachedProfile.default_mode === 'product_promo'
+        ? cachedProfile.default_audio_mode === 'edge_tts'
+          ? 'silent_or_native'
+          : cachedProfile.default_audio_mode
+        : cachedProfile.default_audio_mode
+    : 'silent_or_native';
+
+  const [loading, setLoading] = useState(!(cachedProfile && cachedAssets));
+  const [assets, setAssets] = useState<CreatorAssetDto[]>(cachedAssets ?? []);
+  const [mode, setMode] = useState<CreatorModeValue>(initialMode);
+  const [audioMode, setAudioMode] = useState<AudioModeValue>(initialAudioMode);
   const [inputText, setInputText] = useState('');
   const [inputReferenceUrl, setInputReferenceUrl] = useState('');
   const [referenceManualNotes, setReferenceManualNotes] = useState('');
@@ -108,6 +132,8 @@ export default function NewJobPage() {
         apiFetch<{ profile: CreatorProfileDto }>('/api/creator/profile'),
         apiFetch<{ assets: CreatorAssetDto[] }>('/api/creator/assets'),
       ]);
+      setCachedJson('/api/creator/profile', profileRes);
+      setCachedJson('/api/creator/assets', assetsRes);
       const p = profileRes.profile;
       setMode(p.default_mode);
       setAudioMode(
@@ -381,6 +407,7 @@ export default function NewJobPage() {
         }
       }
 
+      invalidateClientCache('/api/jobs');
       router.push(`/jobs/${created.job.id}`);
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {

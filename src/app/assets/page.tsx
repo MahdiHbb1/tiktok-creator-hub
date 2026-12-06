@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  getCachedJson,
+  invalidateClientCache,
+  setCachedJson,
+} from '@/lib/ui/client-cache';
+import {
   apiFetch,
   ApiUnauthorizedError,
   ASSET_TYPE_OPTIONS,
@@ -19,8 +24,13 @@ const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export default function AssetsPage() {
   const router = useRouter();
-  const [loading, setLoading] = useState(true);
-  const [assets, setAssets] = useState<CreatorAssetDto[]>([]);
+  const cachedAssets = getCachedJson<{ assets: CreatorAssetDto[] }>(
+    '/api/creator/assets',
+  );
+  const [loading, setLoading] = useState(!cachedAssets);
+  const [assets, setAssets] = useState<CreatorAssetDto[]>(
+    cachedAssets?.assets ?? [],
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [filterType, setFilterType] = useState<'all' | AssetTypeValue>('all');
@@ -44,6 +54,7 @@ export default function AssetsPage() {
       const res = await apiFetch<{ assets: CreatorAssetDto[] }>(
         '/api/creator/assets',
       );
+      setCachedJson('/api/creator/assets', res);
       setAssets(res.assets ?? []);
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {
@@ -133,7 +144,13 @@ export default function AssetsPage() {
         },
       );
 
-      setAssets((prev) => [data.asset, ...prev]);
+      setAssets((prev) => {
+        const next = [data.asset, ...prev];
+        setCachedJson('/api/creator/assets', { assets: next });
+        return next;
+      });
+      invalidateClientCache('/api/creator/assets');
+      setCachedJson('/api/creator/assets', { assets: [data.asset, ...assets] });
       setLabel('');
       setPrice('');
       setSellingPoints('');
@@ -164,7 +181,12 @@ export default function AssetsPage() {
       await apiFetch(`/api/creator/assets?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      setAssets((prev) => prev.filter((item) => item.id !== id));
+      setAssets((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        setCachedJson('/api/creator/assets', { assets: next });
+        return next;
+      });
+      invalidateClientCache('/api/creator/assets');
       setConfirmDeleteId(null);
       setSuccessMsg('Aset berhasil dihapus.');
     } catch (err) {

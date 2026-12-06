@@ -1388,4 +1388,79 @@ describe('least-privilege render manifest', () => {
     expect(ignoredManifest.transitionPreset).toBeUndefined();
     expect(ignoredManifest.motionTemplate).toBeUndefined();
   });
+
+  it('validates and forwards user-selected fontPreset, textSize, accentColor, and subtitleColor via signed manifest URL', async () => {
+    setSessionCookie(CREATOR_1);
+
+    const invalidColorRes = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_1}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'full',
+          accentColor: 'javascript:alert(1)',
+        }),
+      }),
+      { params: Promise.resolve({ id: JOB_1 }) },
+    );
+    expect(invalidColorRes.status).toBe(400);
+
+    const mockFetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', mockFetch);
+
+    const okRes = await renderPost(
+      new Request(`https://app.example.test/api/jobs/${JOB_1}/render`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          renderKind: 'full',
+          transitionPreset: 'fade',
+          motionTemplate: 'editorial_quote',
+          fontPreset: 'editorial_serif',
+          textSize: 'lg',
+          accentColor: '#0EA5E9',
+          subtitleColor: '#4ADE80',
+        }),
+      }),
+      { params: Promise.resolve({ id: JOB_1 }) },
+    );
+    expect(okRes.status).toBe(202);
+    const { renderRunId } = await okRes.json();
+
+    const dispatchBody = JSON.parse(String(mockFetch.mock.calls[0][1]?.body ?? '{}')) as {
+      inputs?: { manifest_url?: string };
+    };
+    const manifestUrl = dispatchBody.inputs?.manifest_url ?? '';
+    expect(manifestUrl).toContain('font=editorial_serif');
+    expect(manifestUrl).toContain('text_size=lg');
+    expect(manifestUrl).toContain('accent_color=%230EA5E9');
+    expect(manifestUrl).toContain('subtitle_color=%234ADE80');
+
+    const sig = signHmac(`${JOB_1}:${renderRunId}`, SECRET);
+    const manifestRes = await manifestGet(
+      new Request(manifestUrl, {
+        headers: { 'x-render-signature': sig },
+      }),
+    );
+    expect(manifestRes.status).toBe(200);
+    const manifest = await manifestRes.json();
+    expect(manifest.fontPreset).toBe('editorial_serif');
+    expect(manifest.textSize).toBe('lg');
+    expect(manifest.accentColor).toBe('#0EA5E9');
+    expect(manifest.subtitleColor).toBe('#4ADE80');
+
+    const bogusStyleRes = await manifestGet(
+      new Request(
+        `https://app.example.test/api/internal/render-manifest?job_id=${JOB_1}&render_run_id=${renderRunId}&font=comic_sans&text_size=huge&accent_color=red`,
+        {
+          headers: { 'x-render-signature': sig },
+        },
+      ),
+    );
+    expect(bogusStyleRes.status).toBe(200);
+    const bogusManifest = await bogusStyleRes.json();
+    expect(bogusManifest.fontPreset).toBeUndefined();
+    expect(bogusManifest.textSize).toBeUndefined();
+    expect(bogusManifest.accentColor).toBeUndefined();
+  });
 });

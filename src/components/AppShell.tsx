@@ -5,6 +5,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AdminAssistBanner } from '@/components/AdminAssistBanner';
 import { BottomNav, shouldHideBottomNav } from '@/components/BottomNav';
 import {
+  getCachedJson,
+  setCachedJson,
+} from '@/lib/ui/client-cache';
+import {
   ASSIST_CHANGED_EVENT,
   notifyAssistStateChanged,
   type AssistStatusDto,
@@ -40,6 +44,29 @@ export function AppShell({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (trigger === 'route') {
+        const cachedAssist = getCachedJson<AssistStatusDto>(
+          '/api/admin/assist',
+          60_000,
+        );
+        if (cachedAssist) {
+          setAssistState(
+            cachedAssist.isAdminAssist && cachedAssist.targetName
+              ? {
+                  isAdminAssist: true,
+                  targetName: cachedAssist.targetName,
+                  expiresAtIso: cachedAssist.expiresAtIso,
+                }
+              : {
+                  isAdminAssist: false,
+                  targetName: '',
+                  expiresAtIso: null,
+                },
+          );
+          return;
+        }
+      }
+
       try {
         const res = await fetch('/api/admin/assist', {
           credentials: 'same-origin',
@@ -54,6 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           return;
         }
         const data = (await res.json()) as AssistStatusDto;
+        setCachedJson('/api/admin/assist', data);
         if (data.isAdminAssist && data.targetName) {
           setAssistState({
             isAdminAssist: true,
@@ -111,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const hasBottomNav = !shouldHideBottomNav(pathname);
 
   return (
-    <div className="min-h-dvh bg-[#EFECE6] text-[#18181B]">
+    <div className="min-h-dvh bg-[#E8ECF2] text-[#18181B]">
       {assistState.isAdminAssist ? (
         <AdminAssistBanner
           targetName={assistState.targetName}
@@ -121,9 +149,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       ) : null}
 
       <div
-        className={`mx-auto min-h-dvh w-full max-w-[480px] bg-[#FAF9F6] shadow-[0_0_0_1px_rgba(24,24,27,0.06),0_18px_48px_-24px_rgba(24,24,27,0.16)] ${
+        className={`studio-canvas mx-auto min-h-dvh w-full max-w-[480px] shadow-[0_0_0_1px_rgba(15,23,42,0.06),0_24px_64px_-28px_rgba(15,23,42,0.18)] ${
           hasBottomNav
-            ? 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
+            ? 'pb-[calc(6.5rem+env(safe-area-inset-bottom,0px))]'
             : 'pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))]'
         }`}
       >

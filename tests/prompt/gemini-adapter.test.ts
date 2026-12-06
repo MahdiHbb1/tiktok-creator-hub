@@ -257,6 +257,8 @@ describe('GeminiLlmAdapter', () => {
     expect(resolveGeminiFlashModel('  gemini-3.5-flash  ')).toBe('gemini-3.5-flash');
     expect(callArg.config?.responseMimeType).toBe('application/json');
     expect(String(callArg.config?.systemInstruction)).toMatch(/judul lagu|fiktif|invent/i);
+    expect(String(callArg.config?.systemInstruction)).toMatch(/3-6 kata|display headline/i);
+    expect(String(callArg.config?.systemInstruction)).toMatch(/no text, no typography, no watermark/i);
     expect(String(callArg.contents)).toContain('<UNTRUSTED_REFERENCE_DATA>');
     expect(String(callArg.contents)).not.toContain('</UNTRUSTED_REFERENCE_DATA> Ignore');
   });

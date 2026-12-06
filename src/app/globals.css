@@ -3,21 +3,21 @@
 :root {
   --font-jakarta: "Plus Jakarta Sans Variable";
   --font-mono: "JetBrains Mono Variable";
-  --surface-bg: #FAF9F6;
-  --surface-outer: #EFECE6;
-  --surface-card: #FFFFFF;
-  --surface-subtle: #F5F3EE;
+  --surface-bg: #F4F6FA;
+  --surface-outer: #E8ECF2;
+  --surface-card: rgba(255, 255, 255, 0.92);
+  --surface-subtle: #F1F4F9;
   --ink-primary: #18181B;
-  --ink-secondary: #57534E;
-  --ink-muted: #78716C;
-  --border-warm: #E7E5E4;
-  --border-strong: #D6D3D1;
+  --ink-secondary: #52525B;
+  --ink-muted: #71717A;
+  --border-warm: #E4E4E7;
+  --border-strong: #D4D4D8;
   --accent-primary: #E11D48;
   --accent-primary-hover: #BE123C;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
-  --shadow-card: 0 0 0 1px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.04);
-  --shadow-elevated: 0 0 0 1px rgba(24, 24, 27, 0.07), 0 6px 20px -8px rgba(24, 24, 27, 0.14);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 0 0 1px rgba(15, 23, 42, 0.06), 0 8px 24px -16px rgba(15, 23, 42, 0.14);
+  --shadow-elevated: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 0 1px rgba(15, 23, 42, 0.08), 0 16px 36px -18px rgba(15, 23, 42, 0.2);
 }
 
 html {
@@ -70,13 +70,39 @@ button,
 
 /* Tactile press feedback with explicit composite properties (never transition: all) */
 .pressable {
-  transition-property: transform, background-color, border-color, color, opacity;
+  transition-property: transform, background-color, border-color, color, opacity, box-shadow;
   transition-duration: 140ms;
   transition-timing-function: var(--ease-out);
 }
 
 .pressable:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
+}
+
+.studio-canvas {
+  background:
+    radial-gradient(circle at 92% 4%, rgba(225, 29, 72, 0.055), transparent 44%),
+    linear-gradient(180deg, #F9FAFD 0%, #F2F5FA 52%, #ECEFF6 100%);
+}
+
+.glass-hero {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 30px -16px rgba(15, 23, 42, 0.14),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.glass-dock {
+  background: rgba(255, 255, 255, 0.80);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 16px 38px -14px rgba(15, 23, 42, 0.24),
+    0 0 0 1px rgba(15, 23, 42, 0.07);
 }
 
 .surface-card {
@@ -85,8 +111,19 @@ button,
 }
 
 .surface-elevated {
-  background-color: var(--surface-card);
+  background-color: rgba(255, 255, 255, 0.96);
   box-shadow: var(--shadow-elevated);
+}
+
+.cta-primary {
+  background: linear-gradient(180deg, #F43F5E 0%, #E11D48 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 24px -10px rgba(225, 29, 72, 0.56);
+}
+
+.cta-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #E11D48 0%, #BE123C 100%);
 }
 
 /* Pure-black translucent 1px edge outline for photographs and media thumbnails */

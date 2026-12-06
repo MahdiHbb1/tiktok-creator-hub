@@ -854,6 +854,27 @@ describe('Job Studio UI guards', () => {
         words_json: [],
       }),
     ]);
+
+    // Also verifies custom subtitle styling options are forwarded when changed
+    fireEvent.change(screen.getByLabelText(/Font Subtitle/i), {
+      target: { value: 'mono_tech' },
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Besar' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Warna Subtitle Biru Muda/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Re-render Subtitle/i }));
+
+    expect(onSaveSubtitles).toHaveBeenLastCalledWith(
+      [
+        expect.objectContaining({
+          text: 'Teks baru setelah edit',
+        }),
+      ],
+      {
+        fontPreset: 'mono_tech',
+        textSize: 'lg',
+        subtitleColor: '#38BDF8',
+      },
+    );
   });
 
   it('falls back to file extension mapping when file.type is empty string on mobile/Windows pickers', async () => {
@@ -1211,6 +1232,27 @@ describe('Job Studio UI guards', () => {
     expect(onStartRender).toHaveBeenCalledWith({
       transitionPreset: 'slideleft',
       motionTemplate: 'promo_price_drop',
+      fontPreset: 'jakarta',
+      textSize: 'md',
+      accentColor: '#E11D48',
+      subtitleColor: '#FFE500',
+    });
+
+    fireEvent.change(screen.getByLabelText(/Pilihan Font Video/i), {
+      target: { value: 'editorial_serif' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Besar' }));
+    fireEvent.click(screen.getByRole('button', { name: /Aksen Biru Cerah/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Subtitle Hijau Neon/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Render Video 9:16/i }));
+
+    expect(onStartRender).toHaveBeenLastCalledWith({
+      transitionPreset: 'slideleft',
+      motionTemplate: 'promo_price_drop',
+      fontPreset: 'editorial_serif',
+      textSize: 'lg',
+      accentColor: '#0EA5E9',
+      subtitleColor: '#4ADE80',
     });
   });
 

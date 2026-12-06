@@ -21,11 +21,14 @@ import {
 import type { SubtitleSegment } from '@/lib/media/ass-subtitle';
 import {
   buildSignedRenderManifest,
+  HexColorSchema,
   MotionCardTemplateSchema,
   RENDER_MANIFEST_TTL_SEC,
   RENDERS_PUBLIC_BUCKET,
   SceneTransitionPresetSchema,
   verifyRenderRequestSignature,
+  VideoFontPresetSchema,
+  VideoTextSizeSchema,
   type RenderKind,
 } from '@/lib/media/render-dispatch';
 
@@ -237,11 +240,27 @@ export async function GET(req: Request): Promise<NextResponse> {
 
     const rawTransition = url.searchParams.get('transition')?.trim();
     const rawMotionTemplate = url.searchParams.get('motion_template')?.trim();
+    const rawFontPreset = url.searchParams.get('font')?.trim();
+    const rawTextSize = url.searchParams.get('text_size')?.trim();
+    const rawAccentColor = url.searchParams.get('accent_color')?.trim();
+    const rawSubtitleColor = url.searchParams.get('subtitle_color')?.trim();
     const parsedTransition = rawTransition
       ? SceneTransitionPresetSchema.safeParse(rawTransition)
       : null;
     const parsedMotionTemplate = rawMotionTemplate
       ? MotionCardTemplateSchema.safeParse(rawMotionTemplate)
+      : null;
+    const parsedFontPreset = rawFontPreset
+      ? VideoFontPresetSchema.safeParse(rawFontPreset)
+      : null;
+    const parsedTextSize = rawTextSize
+      ? VideoTextSizeSchema.safeParse(rawTextSize)
+      : null;
+    const parsedAccentColor = rawAccentColor
+      ? HexColorSchema.safeParse(rawAccentColor)
+      : null;
+    const parsedSubtitleColor = rawSubtitleColor
+      ? HexColorSchema.safeParse(rawSubtitleColor)
       : null;
 
     const manifest = await buildSignedRenderManifest(
@@ -263,6 +282,14 @@ export async function GET(req: Request): Promise<NextResponse> {
           : undefined,
         motionTemplate: parsedMotionTemplate?.success
           ? parsedMotionTemplate.data
+          : undefined,
+        fontPreset: parsedFontPreset?.success ? parsedFontPreset.data : undefined,
+        textSize: parsedTextSize?.success ? parsedTextSize.data : undefined,
+        accentColor: parsedAccentColor?.success
+          ? parsedAccentColor.data
+          : undefined,
+        subtitleColor: parsedSubtitleColor?.success
+          ? parsedSubtitleColor.data
           : undefined,
         scenes: scenes.map((scene) => ({
           id: scene.id,

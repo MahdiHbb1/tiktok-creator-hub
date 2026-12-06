@@ -114,6 +114,14 @@ export type MotionCardTemplateValue =
   | 'step_list_reveal'
   | 'editorial_quote';
 
+export type VideoFontPresetValue =
+  | 'jakarta'
+  | 'editorial_serif'
+  | 'mono_tech'
+  | 'clean_sans';
+
+export type VideoTextSizeValue = 'sm' | 'md' | 'lg';
+
 export interface JobSceneDto {
   id: string;
   job_id: string;
@@ -446,9 +454,12 @@ export async function apiFetch<T>(
   return payload as T;
 }
 
+import { invalidateClientCache } from '@/lib/ui/client-cache';
+
 export const ASSIST_CHANGED_EVENT = 'tch:assist-changed';
 
 export function notifyAssistStateChanged(): void {
+  invalidateClientCache();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(ASSIST_CHANGED_EVENT));
   }
@@ -485,6 +496,65 @@ export const MOTION_TEMPLATE_OPTIONS: ReadonlyArray<{
   { value: 'promo_price_drop', label: 'Kartu Harga Promo (Kontras)' },
   { value: 'step_list_reveal', label: 'Daftar Poin Bertahap' },
   { value: 'editorial_quote', label: 'Kutipan Editorial' },
+];
+
+export const VIDEO_FONT_OPTIONS: ReadonlyArray<{
+  value: VideoFontPresetValue;
+  label: string;
+  previewFamily: string;
+}> = [
+  {
+    value: 'jakarta',
+    label: 'Modern Editorial (Plus Jakarta)',
+    previewFamily: 'var(--font-sans), system-ui, sans-serif',
+  },
+  {
+    value: 'editorial_serif',
+    label: 'Serif Elegan (Georgia)',
+    previewFamily: 'Georgia, Cambria, "Times New Roman", serif',
+  },
+  {
+    value: 'mono_tech',
+    label: 'Mono Tech (JetBrains)',
+    previewFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+  },
+  {
+    value: 'clean_sans',
+    label: 'Sans Tegas (Clean Bold)',
+    previewFamily: '"Trebuchet MS", Arial, sans-serif',
+  },
+];
+
+export const VIDEO_TEXT_SIZE_OPTIONS: ReadonlyArray<{
+  value: VideoTextSizeValue;
+  label: string;
+}> = [
+  { value: 'sm', label: 'Kecil' },
+  { value: 'md', label: 'Sedang' },
+  { value: 'lg', label: 'Besar' },
+];
+
+export const VIDEO_ACCENT_COLOR_PRESETS: ReadonlyArray<{
+  hex: string;
+  label: string;
+}> = [
+  { hex: '#E11D48', label: 'Merah Editorial' },
+  { hex: '#F59E0B', label: 'Emas Hangat' },
+  { hex: '#0EA5E9', label: 'Biru Cerah' },
+  { hex: '#10B981', label: 'Hijau Emerald' },
+  { hex: '#8B5CF6', label: 'Ungu Modern' },
+  { hex: '#18181B', label: 'Hitam Klasik' },
+];
+
+export const VIDEO_SUBTITLE_COLOR_PRESETS: ReadonlyArray<{
+  hex: string;
+  label: string;
+}> = [
+  { hex: '#FFE500', label: 'Kuning TikTok' },
+  { hex: '#FFFFFF', label: 'Putih Bersih' },
+  { hex: '#38BDF8', label: 'Biru Muda' },
+  { hex: '#4ADE80', label: 'Hijau Neon' },
+  { hex: '#FB7185', label: 'Coral Terang' },
 ];
 
 export function formatCleanCaptionForCopy(

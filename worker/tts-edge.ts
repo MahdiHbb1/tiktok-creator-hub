@@ -7,6 +7,8 @@ const execFileAsync = promisify(execFile);
 
 const VOICE_ID_RE = /^[a-z]{2,3}-[A-Z]{2}-[A-Za-z0-9]+Neural$/;
 const DEFAULT_VOICE_ID = 'id-ID-GadisNeural';
+const RATE_RE = /^[+-]?\d{1,2}%$/;
+const DEFAULT_SPEECH_RATE = '+8%';
 
 export interface WordTiming {
   word: string;
@@ -27,6 +29,7 @@ export type ExecFileFn = (
 export interface EdgeTtsDeps {
   execFileFn?: ExecFileFn;
   timeoutMs?: number;
+  rate?: string;
 }
 
 function defaultExecFile(
@@ -160,6 +163,8 @@ export async function synthesizeWithEdgeTts(
   const safeVoice = VOICE_ID_RE.test(voiceId.trim())
     ? voiceId.trim()
     : DEFAULT_VOICE_ID;
+  const rawRate = deps?.rate?.trim() ?? '';
+  const safeRate = RATE_RE.test(rawRate) ? rawRate : DEFAULT_SPEECH_RATE;
 
   mkdirSync(outDir, { recursive: true });
   const audioPath = path.join(outDir, 'voiceover.mp3');
@@ -173,6 +178,7 @@ export async function synthesizeWithEdgeTts(
       [
         '--voice',
         safeVoice,
+        `--rate=${safeRate}`,
         `--text=${cleanText}`,
         '--write-media',
         audioPath,

@@ -33,13 +33,13 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
-  themeColor: '#FAF9F6',
+  themeColor: '#F4F6FA',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id">
-      <body className="min-h-dvh bg-[#EFECE6] text-[#18181B]">
+      <body className="min-h-dvh bg-[#E8ECF2] text-[#18181B]">
         <AppShell>{children}</AppShell>
       </body>
     </html>

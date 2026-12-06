@@ -3,6 +3,7 @@ import {
   buildTikTokAssSubtitle,
   chunkPlainTextIntoTimedSegments,
   chunkWordTimingsForTikTok,
+  hexToAssColor,
 } from '@/lib/media/ass-subtitle';
 
 describe('ass-subtitle', () => {
@@ -141,12 +142,16 @@ describe('ass-subtitle', () => {
     const marginL = Number(fields[19]);
     const marginR = Number(fields[20]);
     const marginV = Number(fields[21]);
+    const outline = Number(fields[16]);
+    const shadow = Number(fields[17]);
 
     expect(fontSize).toBeLessThanOrEqual(58);
     expect(fontSize).toBeGreaterThanOrEqual(48);
     expect(marginL).toBeGreaterThanOrEqual(100);
     expect(marginR).toBeGreaterThanOrEqual(100);
     expect(marginV).toBeGreaterThanOrEqual(360);
+    expect(outline).toBeGreaterThanOrEqual(6);
+    expect(shadow).toBeGreaterThanOrEqual(3);
   });
 
   it('chunks word timings into short CapCut-style 2-3 word lines and breaks on punctuation or char budget', () => {
@@ -194,5 +199,37 @@ describe('ass-subtitle', () => {
     for (const seg of plainSegments) {
       expect(seg.text.split(/\s+/).length).toBeLessThanOrEqual(3);
     }
+  });
+
+  it('applies user-selectable fontPreset, textSize, and validated highlightColorHex (converting #RRGGBB to &H00BBGGRR)', () => {
+    expect(hexToAssColor('#FFE500')).toBe('&H0000E5FF');
+    expect(hexToAssColor('#38BDF8')).toBe('&H00F8BD38');
+    expect(hexToAssColor('invalid;\\N{pos(1,1)}')).toBe('&H0000E5FF');
+
+    const segs = [
+      {
+        segment_index: 0,
+        start_ms: 0,
+        end_ms: 1500,
+        text: 'Warna dan font baru',
+        words_json: [],
+      },
+    ];
+
+    const serifSm = buildTikTokAssSubtitle(segs, {
+      fontPreset: 'editorial_serif',
+      textSize: 'sm',
+      highlightColorHex: '#38BDF8',
+    });
+    const styleSm = serifSm.split('\n').find((l) => l.startsWith('Style:'))!;
+    expect(styleSm).toContain(',DejaVu Serif,48,&H00F8BD38,');
+
+    const monoLg = buildTikTokAssSubtitle(segs, {
+      fontPreset: 'mono_tech',
+      textSize: 'lg',
+      highlightColorHex: '#4ADE80',
+    });
+    const styleLg = monoLg.split('\n').find((l) => l.startsWith('Style:'))!;
+    expect(styleLg).toContain(',DejaVu Sans Mono,63,&H0080DE4A,');
   });
 });

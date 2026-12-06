@@ -42,6 +42,13 @@ export const INDONESIAN_HUMANIZER_SYSTEM_PROMPT = [
 export const SOUND_NOTE_ANTI_HALLUCINATION_RULE =
   'ATURAN KETAT sound_note: DILARANG mengarang atau menebak judul lagu fiktif atau nama artis di kolom sound_note. Berikan hanya panduan mood, tempo, atau instruksi pencarian di tab Trending TikTok, atau referensikan catatan tren mingguan yang diberikan secara eksplisit.';
 
+export const ART_DIRECTOR_BLUEPRINT_RULE = [
+  'ATURAN ART DIRECTOR VISUAL & TYPOGRAPHY:',
+  '1) Isi on_screen_text pada setiap scene dengan display headline tajam 3-6 kata saja (JANGAN mengulang kalimat penuh narration_text).',
+  '2) Untuk ai_image, tulis visual_prompt dalam bahasa Inggris sinematik yang konkret: jelaskan subjek utama, gaya visual yang konsisten antar-adegan, pencahayaan studio/editorial dramatis, shallow depth of field, komposisi vertikal 9:16 dengan ruang bersih di atas dan bawah untuk teks, serta akhiri dengan "no text, no typography, no watermark, no distorted gadgets".',
+  '3) Pada mode faceless_ai, selang-selingkan visual_type antara "html_motion_card" (untuk hook/angka/poin) dan "ai_image" (untuk ilustrasi atmosfer) agar ritme video terasa hidup.',
+].join(' ');
+
 export const ECOMMERCE_PRODUCT_LOCK_PROMPT =
   'ATURAN Product-Lock (WAJIB): Foto dan klip asli produk TIDAK PERNAH boleh diregenerasi atau diubah bentuknya oleh AI. Gunakan visual_type "locked_product_photo" untuk foto aset produk dan "user_clip" untuk klip video asli, tonjolkan keunggulan/harga nyata dari metadata produk, sertakan catatan Keranjang Kuning di product_link_note, serta sesuaikan naskah dengan pilihan audio_mode (default silent_or_native agar siap ditempeli Sound Trending).';
 
@@ -95,8 +102,8 @@ export const MODE_BLUEPRINT_INSTRUCTIONS: Record<CreatorMode, string> = {
     'Gunakan visual_type "user_clip" untuk alur vlog asli dan isi product_link_note bila terkait produk affiliate.',
   ].join(' '),
   faceless_ai: [
-    'Susun storyboard visual yang kuat per scene memakai visual_type "html_motion_card" atau "ai_image" dengan narasi bersih (tanpa catatan SFX).',
-    'Pastikan konten tetap mematuhi kaidah AIGC TikTok dan kalimat narasi mudah dibacakan oleh suara TTS Bahasa Indonesia.',
+    'Susun storyboard visual yang kuat per scene memakai campuran seimbang antara visual_type "html_motion_card" dan "ai_image" dengan narasi bersih (tanpa catatan SFX).',
+    'Pastikan konten tetap mematuhi kaidah AIGC TikTok, on_screen_text ringkas 3-6 kata, dan kalimat narasi lisan yang ritmis dibacakan TTS Bahasa Indonesia.',
   ].join(' '),
 };
 
@@ -139,11 +146,30 @@ export function buildBlueprintPromptGuidance(
   return [
     INDONESIAN_HUMANIZER_SYSTEM_PROMPT,
     MODE_BLUEPRINT_INSTRUCTIONS[mode],
+    ART_DIRECTOR_BLUEPRINT_RULE,
     AUDIO_MODE_GUIDANCE[audioMode],
     ...(strategyGuidance ? [strategyGuidance] : []),
     SOUND_NOTE_ANTI_HALLUCINATION_RULE,
     `Rumus Hook 3 Detik:\n${matchingHooks}`,
   ].join('\n\n');
+}
+
+const FREE_IMAGE_ART_DIRECTION_SUFFIX =
+  'vertical 9:16 composition, moody studio editorial lighting, crisp photographic realism, shallow depth of field, clean negative space at top and bottom, no text, no typography, no watermark, no distorted gadgets';
+
+/**
+ * Enriches a scene `visual_prompt` with consistent vertical 9:16 studio art-direction
+ * and negative-space framing before calling free keyframe image providers.
+ */
+export function enhanceVisualPromptForFreeImage(rawPrompt: string): string {
+  const clean = rawPrompt.trim();
+  if (!clean) {
+    return FREE_IMAGE_ART_DIRECTION_SUFFIX;
+  }
+  if (/no watermark|vertical 9:16/i.test(clean)) {
+    return clean;
+  }
+  return `${clean}, ${FREE_IMAGE_ART_DIRECTION_SUFFIX}`;
 }
 
 function escapeRegex(value: string): string {

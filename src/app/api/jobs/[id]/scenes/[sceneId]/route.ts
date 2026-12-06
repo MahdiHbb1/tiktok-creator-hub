@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { MotionPresetSchema } from '@/lib/adapters/llm/types';
 import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
+import { enhanceVisualPromptForFreeImage } from '@/lib/prompt/prompts-catalog';
 import {
   CreatorValidationError,
   isValidUuid,
@@ -229,11 +230,14 @@ export async function POST(
       );
     }
 
-    const generated = await generateFreeKeyframe(prompt, {
-      cfAccountId: env.CLOUDFLARE_ACCOUNT_ID,
-      cfApiToken: env.CLOUDFLARE_API_TOKEN,
-      env,
-    });
+    const generated = await generateFreeKeyframe(
+      enhanceVisualPromptForFreeImage(prompt),
+      {
+        cfAccountId: env.CLOUDFLARE_ACCOUNT_ID,
+        cfApiToken: env.CLOUDFLARE_API_TOKEN,
+        env,
+      },
+    );
 
     const ext = extensionForEphemeralMime(generated.mime);
     const storagePath = assertJobEphemeralStoragePath(

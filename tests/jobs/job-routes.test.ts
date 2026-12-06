@@ -1331,7 +1331,7 @@ describe('job API routes', () => {
     );
     expect(facelessJson.scenes[0].generated_media_url).toContain('inputs-ephemeral');
     expect(mockGenerateFreeKeyframe).toHaveBeenCalledWith(
-      'steam rising from espresso cup',
+      expect.stringContaining('steam rising from espresso cup'),
       expect.objectContaining({
         cfAccountId: TEST_ENV.CLOUDFLARE_ACCOUNT_ID,
         cfApiToken: TEST_ENV.CLOUDFLARE_API_TOKEN,
@@ -1926,7 +1926,7 @@ describe('job API routes', () => {
     });
 
     mockGenerateFreeKeyframe.mockImplementation(async (prompt: string) => {
-      if (prompt === 'prompt fail') {
+      if (prompt.startsWith('prompt fail')) {
         throw new Error('Pollinations timeout');
       }
       return {

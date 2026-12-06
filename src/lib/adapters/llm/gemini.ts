@@ -15,6 +15,7 @@ import {
 } from '@/lib/adapters/llm/types';
 
 import {
+  ART_DIRECTOR_BLUEPRINT_RULE,
   INDONESIAN_HUMANIZER_SYSTEM_PROMPT,
   SOUND_NOTE_ANTI_HALLUCINATION_RULE,
 } from '@/lib/prompt/prompts-catalog';
@@ -503,6 +504,7 @@ export function createGeminiLlmAdapter(
       const systemInstruction = [
         'Kamu adalah perencana konten TikTok Indonesia yang menyusun Blueprint JSON terstruktur untuk 1 kreator.',
         INDONESIAN_HUMANIZER_RULE,
+        ART_DIRECTOR_BLUEPRINT_RULE,
         SOUND_NOTE_ANTI_HALLUCINATION_RULE,
         UNTRUSTED_DATA_SECURITY_RULE,
         'Gunakan visual_type "locked_product_photo" atau "user_clip" untuk foto/klip produk asli (jangan ubah bentuk produk). Gunakan "html_motion_card" atau "ai_image" untuk faceless_ai. Isi talking_points untuk vlog_affiliate.',

@@ -137,24 +137,25 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigasi utama"
-      className="fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-black/[0.08] bg-[#FAF9F6]/92 pb-[env(safe-area-inset-bottom,0px)] backdrop-blur-md"
+      className="glass-dock fixed bottom-3 left-1/2 z-40 w-[calc(100%-24px)] max-w-[452px] -translate-x-1/2 rounded-[26px] pb-[env(safe-area-inset-bottom,0px)]"
     >
-      <ul className="grid grid-cols-4 px-2 py-1">
+      <ul className="grid grid-cols-4 gap-1 px-2 py-2">
         {NAV_ITEMS.map((item) => {
           const active = item.isActive(pathname ?? '/');
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
+                prefetch={true}
                 aria-current={active ? 'page' : undefined}
-                className={`pressable relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-xl px-2 py-1 text-[11px] ${
+                className={`pressable relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-[18px] px-2 py-1 text-[11px] ${
                   active
-                    ? 'bg-[#18181B]/[0.06] font-semibold text-[#18181B]'
-                    : 'font-medium text-[#78716C] hover:text-[#18181B]'
+                    ? 'bg-[#18181B] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(15,23,42,0.55)]'
+                    : 'font-medium text-[#52525B] hover:bg-black/[0.04] hover:text-[#18181B]'
                 }`}
               >
                 <span
-                  className={active ? 'text-[#E11D48]' : 'text-current'}
+                  className={active ? 'text-rose-400' : 'text-current'}
                   aria-hidden="true"
                 >
                   {item.icon(active)}

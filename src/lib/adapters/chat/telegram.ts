@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { DailyBriefIdea } from '@/lib/adapters/llm/types';
 import { createGeminiLlmAdapter } from '@/lib/adapters/llm/gemini';
+import { reviewQrisOrderByAdmin } from '@/lib/billing/billing-service';
 import {
   createPostgresNonceStore,
   ForbiddenError,
@@ -193,6 +194,15 @@ export interface TelegramDeps {
     ctx: AuthContext,
     scheduleId: string,
   ) => Promise<unknown>;
+  reviewBillingOrder?: (input: {
+    adminCreatorId: string;
+    orderId: string;
+    decision: 'approve' | 'reject';
+  }) => Promise<{
+    status: string;
+    creditsGranted?: number;
+    alreadyPaid?: boolean;
+  }>;
 }
 
 /**
@@ -1465,6 +1475,54 @@ export function createTelegramChatAdapter(deps: TelegramDeps): ChatAdapter {
         return;
       }
 
+      const billingMatch = /^billing:(approve|reject):([A-Za-z0-9_-]{4,80})$/.exec(
+        data,
+      );
+      if (billingMatch) {
+        if (creator.role !== 'admin') {
+          await safeAnswerCallback(
+            query.id,
+            'Hanya admin yang dapat memverifikasi pembayaran.',
+            true,
+          );
+          return;
+        }
+        if (!deps.reviewBillingOrder) {
+          await safeAnswerCallback(
+            query.id,
+            'Fitur verifikasi billing belum aktif.',
+            true,
+          );
+          return;
+        }
+        const decision = billingMatch[1] as 'approve' | 'reject';
+        const orderId = billingMatch[2];
+        const reviewRes = await deps.reviewBillingOrder({
+          adminCreatorId: creator.id,
+          orderId,
+          decision,
+        });
+        const label =
+          decision === 'approve'
+            ? reviewRes.alreadyPaid
+              ? `Order ${orderId} sudah disetujui sebelumnya.`
+              : `Order ${orderId} disetujui (+${reviewRes.creditsGranted ?? 0} kredit).`
+            : `Order ${orderId} ditolak.`;
+        await safeAnswerCallback(query.id, label);
+        if (typeof messageId === 'number') {
+          await deps.botApi
+            .editMessageText(
+              chatId,
+              messageId,
+              `${escapeTelegramHtml(label)}\nDiproses oleh ${escapeTelegramHtml(creator.display_name || 'Admin')}.`,
+            )
+            .catch(() => undefined);
+        } else {
+          await deps.botApi.sendMessage(chatId, escapeTelegramHtml(label));
+        }
+        return;
+      }
+
       await safeAnswerCallback(query.id, 'Aksi tidak dikenali.');
     } catch (err) {
       const msg = toSafeCallbackErrorMessage(err);
@@ -1616,7 +1674,7 @@ export function createSupabaseTelegramDeps(
     async findCreatorByTelegramId(telegramUserId) {
       const { data, error } = await admin
         .from('creators')
-        .select('id, display_name, default_mode, default_audio_mode, telegram_user_id')
+        .select('id, display_name, role, default_mode, default_audio_mode, telegram_user_id')
         .eq('telegram_user_id', telegramUserId)
         .maybeSingle();
       if (error) throw error;
@@ -2162,6 +2220,17 @@ export function createSupabaseTelegramDeps(
         env.TELEGRAM_BOT_TOKEN,
       );
       return markSchedulePublished(ctx, { scheduleId }, publishDeps);
+    },
+    async reviewBillingOrder({ adminCreatorId, orderId, decision }) {
+      const res = await reviewQrisOrderByAdmin(admin, adminCreatorId, env, {
+        orderId,
+        decision,
+      });
+      return {
+        status: res.status,
+        creditsGranted: res.creditsGranted,
+        alreadyPaid: res.alreadyPaid,
+      };
     },
   };
 }

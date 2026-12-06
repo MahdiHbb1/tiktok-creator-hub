@@ -53,6 +53,7 @@ export interface GeminiAdapterDeps {
   ) => Promise<GeminiGenerateContentResult>;
   sleepFn?: (ms: number) => Promise<void>;
   baseDelayMs?: number;
+  modelOverride?: string;
 }
 
 const UNTRUSTED_DATA_SECURITY_RULE =
@@ -347,6 +348,7 @@ export function createResilientGeminiCaller(
 export function createGeminiLlmAdapter(
   apiKey: string,
   deps: GeminiAdapterDeps = {},
+  modelOverride?: string,
 ): LlmAdapter {
   if (!apiKey || !apiKey.trim()) {
     throw new Error('GEMINI_API_KEY is required');
@@ -354,6 +356,9 @@ export function createGeminiLlmAdapter(
 
   const sleepFn = deps.sleepFn ?? defaultSleep;
   const baseDelayMs = Math.max(0, deps.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
+  const resolvedModel = resolveGeminiFlashModel(
+    modelOverride ?? deps.modelOverride,
+  );
   const runGenerateContent =
     deps.generateContent ?? createResilientGeminiCaller(apiKey);
 
@@ -363,7 +368,7 @@ export function createGeminiLlmAdapter(
     return withRateLimitRetry(
       () =>
         runGenerateContent({
-          model: resolveGeminiFlashModel(),
+          model: resolvedModel,
           ...params,
         }),
       sleepFn,

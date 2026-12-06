@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { AudioModeSchema } from '@/lib/adapters/llm/types';
 import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
+import { resolveCreatorApiKey } from '@/lib/byok/byok-service';
 import { enhanceVisualPromptForFreeImage } from '@/lib/prompt/prompts-catalog';
 
 export const maxDuration = 60;
@@ -406,6 +407,21 @@ export async function POST(
             scene.visual_prompt.trim().length > 0,
         );
 
+        const [falByok, replicateByok] = await Promise.all([
+          resolveCreatorApiKey(
+            admin,
+            ctx.effectiveCreatorId,
+            'fal',
+            env.TOKEN_ENCRYPTION_KEY,
+          ),
+          resolveCreatorApiKey(
+            admin,
+            ctx.effectiveCreatorId,
+            'replicate',
+            env.TOKEN_ENCRYPTION_KEY,
+          ),
+        ]);
+
         const settled = await Promise.allSettled(
           aiScenes.map(async (scene) => {
             const generated = await generateFreeKeyframe(
@@ -413,6 +429,10 @@ export async function POST(
               {
                 cfAccountId: env.CLOUDFLARE_ACCOUNT_ID,
                 cfApiToken: env.CLOUDFLARE_API_TOKEN,
+                byokFalKey: falByok?.apiKey,
+                byokFalModel: falByok?.preferredModel,
+                byokReplicateKey: replicateByok?.apiKey,
+                byokReplicateModel: replicateByok?.preferredModel,
                 env,
               },
             );

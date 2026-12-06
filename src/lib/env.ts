@@ -37,6 +37,25 @@ const envSchema = z.object({
   CLOUDFLARE_API_TOKEN: optionalNonEmptyString,
   GITHUB_TOKEN: optionalNonEmptyString,
   GITHUB_REPO: optionalNonEmptyString,
+  // Fase 2: Midtrans Billing, QRIS Pribadi & Optional Paid AI Providers
+  MIDTRANS_SERVER_KEY: optionalNonEmptyString,
+  MIDTRANS_CLIENT_KEY: optionalNonEmptyString,
+  MIDTRANS_IS_PRODUCTION: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(['true', 'false'])
+      .transform((val) => val === 'true')
+      .optional(),
+  ),
+  QRIS_STATIC_PAYLOAD: optionalNonEmptyString,
+  QRIS_MERCHANT_NAME: optionalNonEmptyString,
+  QRIS_IMAGE_URL: optionalNonEmptyString,
+  ADMIN_TELEGRAM_CHAT_ID: optionalNonEmptyString,
+  ELEVENLABS_API_KEY: optionalNonEmptyString,
+  FISH_AUDIO_API_KEY: optionalNonEmptyString,
+  OPENAI_API_KEY: optionalNonEmptyString,
+  FAL_API_KEY: optionalNonEmptyString,
+  REPLICATE_API_TOKEN: optionalNonEmptyString,
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

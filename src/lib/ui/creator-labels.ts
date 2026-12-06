@@ -199,6 +199,105 @@ export interface AssistStatusDto {
   clearedStaleSession?: boolean;
 }
 
+export interface WalletSummaryDto {
+  planTier: 'free' | 'pro_monthly';
+  monthlyCreditsRemaining: number;
+  monthlyExpiresAt: string | null;
+  paygCreditsRemaining: number;
+  totalCreditsRemaining: number;
+  isProActive: boolean;
+}
+
+export interface BillingOrderDto {
+  order_id: string;
+  product_type: 'pro_monthly' | 'pay_per_video';
+  quantity: number;
+  credits_granted: number;
+  amount_idr: number;
+  status:
+    | 'pending'
+    | 'awaiting_verification'
+    | 'paid'
+    | 'failed'
+    | 'expired'
+    | 'cancelled';
+  payment_provider: 'midtrans' | 'qris_manual' | 'sandbox_mock';
+  snap_token: string | null;
+  snap_redirect_url: string | null;
+  payer_note?: string | null;
+  payment_type: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface PendingAdminQrisOrderDto extends BillingOrderDto {
+  creator_id: string;
+  creator_display_name: string;
+}
+
+export interface QrisCheckoutDto {
+  qrDataUrl: string | null;
+  fallbackImageUrl: string | null;
+  merchantName: string;
+  amountIdr: number;
+}
+
+export interface BillingStatusDto {
+  wallet: WalletSummaryDto;
+  orders: BillingOrderDto[];
+  plans: {
+    proMonthly: {
+      productType: 'pro_monthly';
+      name: string;
+      priceIdr: number;
+      credits: number;
+      durationDays: number;
+      badge: string;
+      description: string;
+    };
+    payPerVideo: {
+      productType: 'pay_per_video';
+      name: string;
+      unitPriceIdr: number;
+      allowedQuantities: readonly number[];
+      maxQuantity: number;
+      description: string;
+    };
+  };
+  midtransConfigured: boolean;
+  qrisConfigured?: boolean;
+  qrisMerchantName?: string;
+  isProduction: boolean;
+  clientKey: string | null;
+  snapScriptUrl: string;
+}
+
+export interface ByokKeyItemDto {
+  provider:
+    | 'gemini'
+    | 'elevenlabs'
+    | 'fish_audio'
+    | 'openai'
+    | 'fal'
+    | 'replicate';
+  label: string;
+  category: 'llm' | 'tts' | 'image';
+  categoryLabel: string;
+  defaultModel: string;
+  placeholder: string;
+  setupHint: string;
+  connected: boolean;
+  keyHint: string | null;
+  preferredModel: string | null;
+  isActive: boolean;
+  updatedAt: string | null;
+}
+
+export function formatRupiahId(amountIdr: number): string {
+  const safe = Number.isFinite(amountIdr) ? Math.max(0, Math.round(amountIdr)) : 0;
+  return `Rp${new Intl.NumberFormat('id-ID').format(safe)}`;
+}
+
 export const CREATOR_MODE_OPTIONS: ReadonlyArray<{
   value: CreatorModeValue;
   label: string;
@@ -413,6 +512,25 @@ export class ApiUnauthorizedError extends Error {
   }
 }
 
+export class ApiHttpError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly payload?: unknown;
+
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    payload?: unknown,
+  ) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+    this.code = code;
+    this.payload = payload;
+  }
+}
+
 export async function apiFetch<T>(
   url: string,
   init?: RequestInit,
@@ -448,7 +566,14 @@ export async function apiFetch<T>(
       typeof (payload as { error: unknown }).error === 'string'
         ? (payload as { error: string }).error
         : `Permintaan gagal (${res.status}).`;
-    throw new Error(errMsg);
+    const errCode =
+      payload &&
+      typeof payload === 'object' &&
+      'code' in payload &&
+      typeof (payload as { code: unknown }).code === 'string'
+        ? (payload as { code: string }).code
+        : undefined;
+    throw new ApiHttpError(res.status, errMsg, errCode, payload);
   }
 
   return payload as T;

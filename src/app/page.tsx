@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BrandMark, ChevronRightIcon, PlusIcon } from '@/components/Icons';
+import { PaymentModal } from '@/components/billing/PaymentModal';
 import {
   getCachedJson,
   setCachedJson,
@@ -15,9 +16,11 @@ import {
   formatShortDateTimeId,
   getModeLabel,
   JOB_STATUS_META,
+  type BillingStatusDto,
   type ContentJobDto,
   type CreatorProfileDto,
   type TrendNoteDto,
+  type WalletSummaryDto,
 } from '@/lib/ui/creator-labels';
 
 type FilterTab = 'all' | 'action' | 'processing' | 'done';
@@ -43,6 +46,19 @@ export default function HomeDashboardPage() {
     cachedTrends?.trends ?? [],
   );
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [billingStatus, setBillingStatus] = useState<BillingStatusDto | null>(
+    null,
+  );
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+
+  const loadBillingSoft = useCallback(async () => {
+    try {
+      const billingRes = await apiFetch<BillingStatusDto>('/api/billing/status');
+      setBillingStatus(billingRes);
+    } catch {
+      // Soft fail so studio dashboard keeps working even if billing endpoints are unavailable.
+    }
+  }, []);
 
   const loadDashboard = useCallback(async () => {
     setErrorMsg(null);
@@ -58,6 +74,7 @@ export default function HomeDashboardPage() {
       setProfile(profileRes.profile);
       setJobs(jobsRes.jobs ?? []);
       setTrends(trendsRes.trends ?? []);
+      void loadBillingSoft();
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {
         router.replace('/login');
@@ -69,7 +86,7 @@ export default function HomeDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, loadBillingSoft]);
 
   useEffect(() => {
     void loadDashboard();
@@ -177,6 +194,54 @@ export default function HomeDashboardPage() {
           {errorMsg}
         </div>
       ) : null}
+
+      <section className="surface-card flex items-center justify-between gap-3 rounded-[22px] p-4">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-bold text-[#111827]">
+              Paket &amp; Kredit AI
+            </h2>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                billingStatus?.wallet.isProActive
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                  : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
+              }`}
+            >
+              {billingStatus?.wallet.isProActive ? 'Pro Bulanan' : 'Gratis (Rp0)'}
+            </span>
+          </div>
+          <p className="tabular-nums text-xs text-[#475569]">
+            Saldo kredit video AI:{' '}
+            <strong className="text-[#111827]">
+              {billingStatus?.wallet.totalCreditsRemaining ?? 0} kredit
+            </strong>
+            {' · '}Atau pakai{' '}
+            <Link
+              href="/settings#byok"
+              className="font-semibold text-[#111827] underline underline-offset-2"
+            >
+              BYO API Key
+            </Link>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPaymentModalOpen(true)}
+          className="pressable shrink-0 rounded-xl bg-[#111827] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-zinc-800"
+        >
+          Upgrade / Beli Kredit
+        </button>
+      </section>
+
+      <PaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        billingStatus={billingStatus}
+        onPaymentSuccess={(wallet: WalletSummaryDto) => {
+          setBillingStatus((prev) => (prev ? { ...prev, wallet } : prev));
+        }}
+      />
 
       {profile && !profile.onboarding_completed ? (
         <section className="space-y-2.5 rounded-[22px] border border-amber-300/90 bg-amber-50/90 p-4">

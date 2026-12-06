@@ -29,6 +29,7 @@ export interface StartRenderOptions {
   textSize?: VideoTextSizeValue;
   accentColor?: string;
   subtitleColor?: string;
+  qualityTier?: 'standard' | 'premium';
 }
 
 export interface SceneStoryboardPanelProps {
@@ -39,6 +40,7 @@ export interface SceneStoryboardPanelProps {
   assets?: CreatorAssetDto[];
   onSceneUpdated?: (scene: JobSceneDto) => void;
   onStartRender?: (opts: StartRenderOptions) => void | Promise<void>;
+  onOpenBilling?: () => void;
   startingRender?: boolean;
 }
 
@@ -84,6 +86,7 @@ export function SceneStoryboardPanel({
   assets = [],
   onSceneUpdated,
   onStartRender,
+  onOpenBilling,
   startingRender = false,
 }: SceneStoryboardPanelProps) {
   const [drafts, setDrafts] = useState<Record<string, SceneDraftState>>({});
@@ -101,6 +104,9 @@ export function SceneStoryboardPanel({
   const [textSize, setTextSize] = useState<VideoTextSizeValue>('md');
   const [accentColor, setAccentColor] = useState<string>('#E11D48');
   const [subtitleColor, setSubtitleColor] = useState<string>('#FFE500');
+  const [qualityTier, setQualityTier] = useState<'standard' | 'premium'>(
+    'standard',
+  );
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -711,10 +717,68 @@ export function SceneStoryboardPanel({
           </div>
 
           {!canStartRender ? (
-            <p className="text-xs text-[#57534E]">
+            <p className="text-xs text-[#475569]">
               Visual sedang disiapkan. Tombol render aktif setelah adegan siap diperiksa.
             </p>
           ) : null}
+
+          <div className="space-y-1.5 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#111827]">
+                Kualitas Suara &amp; AI Render
+              </span>
+              {onOpenBilling ? (
+                <button
+                  type="button"
+                  onClick={onOpenBilling}
+                  className="text-xs font-semibold text-[#E11D48] underline underline-offset-2"
+                >
+                  Beli Kredit / Pro
+                </button>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                aria-pressed={qualityTier === 'standard'}
+                onClick={() => setQualityTier('standard')}
+                className={`pressable min-h-[42px] rounded-xl border px-3 py-1.5 text-left text-xs font-semibold ${
+                  qualityTier === 'standard'
+                    ? 'border-[#111827] bg-[#111827] text-white'
+                    : 'border-slate-300 bg-white text-[#111827]'
+                }`}
+              >
+                <span className="block">Standar Gratis</span>
+                <span
+                  className={`block text-[11px] font-normal ${
+                    qualityTier === 'standard' ? 'text-zinc-300' : 'text-[#475569]'
+                  }`}
+                >
+                  Rp0 · Edge TTS
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={qualityTier === 'premium'}
+                onClick={() => setQualityTier('premium')}
+                className={`pressable min-h-[42px] rounded-xl border px-3 py-1.5 text-left text-xs font-semibold ${
+                  qualityTier === 'premium'
+                    ? 'border-[#E11D48] bg-[#E11D48] text-white'
+                    : 'border-slate-300 bg-white text-[#111827]'
+                }`}
+              >
+                <span className="block">AI Premium</span>
+                <span
+                  className={`block text-[11px] font-normal ${
+                    qualityTier === 'premium' ? 'text-rose-100' : 'text-[#475569]'
+                  }`}
+                >
+                  1 Kredit / BYO Key
+                </span>
+              </button>
+            </div>
+          </div>
+
           <button
             type="button"
             disabled={startingRender || !canStartRender}
@@ -726,6 +790,7 @@ export function SceneStoryboardPanel({
                 textSize,
                 accentColor,
                 subtitleColor,
+                ...(qualityTier === 'premium' ? { qualityTier: 'premium' } : {}),
               })
             }
             className="pressable cta-primary inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"

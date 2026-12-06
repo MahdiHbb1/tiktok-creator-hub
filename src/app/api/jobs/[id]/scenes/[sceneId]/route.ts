@@ -5,6 +5,7 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { MotionPresetSchema } from '@/lib/adapters/llm/types';
 import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
+import { resolveCreatorApiKey } from '@/lib/byok/byok-service';
 import { enhanceVisualPromptForFreeImage } from '@/lib/prompt/prompts-catalog';
 import {
   CreatorValidationError,
@@ -230,11 +231,30 @@ export async function POST(
       );
     }
 
+    const [falByok, replicateByok] = await Promise.all([
+      resolveCreatorApiKey(
+        admin,
+        ctx.effectiveCreatorId,
+        'fal',
+        env.TOKEN_ENCRYPTION_KEY,
+      ),
+      resolveCreatorApiKey(
+        admin,
+        ctx.effectiveCreatorId,
+        'replicate',
+        env.TOKEN_ENCRYPTION_KEY,
+      ),
+    ]);
+
     const generated = await generateFreeKeyframe(
       enhanceVisualPromptForFreeImage(prompt),
       {
         cfAccountId: env.CLOUDFLARE_ACCOUNT_ID,
         cfApiToken: env.CLOUDFLARE_API_TOKEN,
+        byokFalKey: falByok?.apiKey,
+        byokFalModel: falByok?.preferredModel,
+        byokReplicateKey: replicateByok?.apiKey,
+        byokReplicateModel: replicateByok?.preferredModel,
         env,
       },
     );

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { UnauthorizedError } from '@/lib/auth/session';
+import { resolveFirstAvailableByokKey } from '@/lib/byok/byok-service';
 import {
   CreatorValidationError,
   isValidUuid,
@@ -30,6 +31,7 @@ import {
   VideoFontPresetSchema,
   VideoTextSizeSchema,
   type RenderKind,
+  type RenderTtsProviderConfig,
 } from '@/lib/media/render-dispatch';
 
 interface RenderRunManifestRow {
@@ -38,6 +40,7 @@ interface RenderRunManifestRow {
   creator_id: string;
   render_kind: RenderKind;
   status: 'queued' | 'running' | 'succeeded' | 'failed';
+  estimated_cost_idr?: number | null;
 }
 
 export async function GET(req: Request): Promise<NextResponse> {
@@ -66,7 +69,7 @@ export async function GET(req: Request): Promise<NextResponse> {
 
     const { data: runData, error: runErr } = await admin
       .from('render_runs')
-      .select('id, job_id, creator_id, render_kind, status')
+      .select('id, job_id, creator_id, render_kind, status, estimated_cost_idr')
       .eq('id', renderRunId)
       .eq('job_id', jobId)
       .maybeSingle();
@@ -238,6 +241,41 @@ export async function GET(req: Request): Promise<NextResponse> {
       (creatorRes.data as { voice_id?: string } | null)?.voice_id ??
       'id-ID-GadisNeural';
 
+    let ttsProvider: RenderTtsProviderConfig | undefined;
+    const byokTts = await resolveFirstAvailableByokKey(
+      admin,
+      job.creator_id,
+      ['elevenlabs', 'fish_audio', 'openai'],
+      env.TOKEN_ENCRYPTION_KEY,
+    );
+    if (byokTts) {
+      ttsProvider = {
+        provider: byokTts.provider as RenderTtsProviderConfig['provider'],
+        apiKey: byokTts.apiKey,
+        ...(byokTts.preferredModel ? { model: byokTts.preferredModel } : {}),
+      };
+    } else if (
+      env.ENABLE_PAID_PROVIDERS &&
+      Number(run.estimated_cost_idr ?? 0) > 0
+    ) {
+      if (env.ELEVENLABS_API_KEY?.trim()) {
+        ttsProvider = {
+          provider: 'elevenlabs',
+          apiKey: env.ELEVENLABS_API_KEY.trim(),
+        };
+      } else if (env.FISH_AUDIO_API_KEY?.trim()) {
+        ttsProvider = {
+          provider: 'fish_audio',
+          apiKey: env.FISH_AUDIO_API_KEY.trim(),
+        };
+      } else if (env.OPENAI_API_KEY?.trim()) {
+        ttsProvider = {
+          provider: 'openai',
+          apiKey: env.OPENAI_API_KEY.trim(),
+        };
+      }
+    }
+
     const rawTransition = url.searchParams.get('transition')?.trim();
     const rawMotionTemplate = url.searchParams.get('motion_template')?.trim();
     const rawFontPreset = url.searchParams.get('font')?.trim();
@@ -272,6 +310,7 @@ export async function GET(req: Request): Promise<NextResponse> {
         audioMode: job.audio_mode,
         renderKind: run.render_kind,
         voiceId,
+        ...(ttsProvider ? { ttsProvider } : {}),
         title: job.title,
         hookText: job.hook_text,
         voiceoverScript: job.voiceover_script,

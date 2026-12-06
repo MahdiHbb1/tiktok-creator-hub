@@ -111,6 +111,8 @@ export const RenderDispatchBodySchema = z
     accent_color: HexColorSchema.optional(),
     subtitleColor: HexColorSchema.optional(),
     subtitle_color: HexColorSchema.optional(),
+    qualityTier: z.enum(['standard', 'premium']).optional(),
+    quality_tier: z.enum(['standard', 'premium']).optional(),
   })
   .transform((val) => ({
     renderKind: val.renderKind ?? val.render_kind ?? 'full',
@@ -121,6 +123,7 @@ export const RenderDispatchBodySchema = z
     textSize: val.textSize ?? val.text_size,
     accentColor: val.accentColor ?? val.accent_color,
     subtitleColor: val.subtitleColor ?? val.subtitle_color,
+    qualityTier: val.qualityTier ?? val.quality_tier ?? 'standard',
   }));
 
 export const RenderCallbackBodySchema = z
@@ -178,6 +181,13 @@ export interface ManifestJobInputItem {
   mime_type: string;
 }
 
+export interface RenderTtsProviderConfig {
+  provider: 'elevenlabs' | 'fish_audio' | 'openai';
+  apiKey: string;
+  model?: string;
+  voiceId?: string;
+}
+
 export interface BuildManifestInput {
   jobId: string;
   renderRunId: string;
@@ -186,6 +196,7 @@ export interface BuildManifestInput {
   audioMode: AudioMode;
   renderKind: RenderKind;
   voiceId?: string;
+  ttsProvider?: RenderTtsProviderConfig;
   title?: string | null;
   hookText?: string | null;
   voiceoverScript?: string | null;
@@ -252,6 +263,7 @@ export interface SignedRenderManifest {
   audioMode: AudioMode;
   renderKind: RenderKind;
   voiceId: string;
+  ttsProvider?: RenderTtsProviderConfig;
   title: string | null;
   hookText: string | null;
   voiceoverScript: string | null;
@@ -313,6 +325,7 @@ export interface DispatchDeps {
   textSize?: VideoTextSize;
   accentColor?: string;
   subtitleColor?: string;
+  estimatedCostIdr?: number;
   transitionJobToRendering: (
     jobId: string,
     creatorId: string,
@@ -577,6 +590,7 @@ export async function buildSignedRenderManifest(
     audioMode: input.audioMode,
     renderKind: input.renderKind,
     voiceId: input.voiceId?.trim() || 'id-ID-GadisNeural',
+    ...(input.ttsProvider ? { ttsProvider: input.ttsProvider } : {}),
     title: input.title ?? null,
     hookText: input.hookText ?? null,
     voiceoverScript: input.voiceoverScript ?? null,
@@ -802,7 +816,7 @@ export async function dispatchRenderRun(
       creatorId: ctx.effectiveCreatorId,
       runner: deps.runner ?? 'github_actions',
       renderKind,
-      estimatedCostIdr: 0,
+      estimatedCostIdr: deps.estimatedCostIdr ?? 0,
     });
     runId = run.id;
   } catch (err) {
@@ -888,6 +902,7 @@ export function createSupabaseRenderDispatchDeps(
     textSize?: VideoTextSize;
     accentColor?: string;
     subtitleColor?: string;
+    estimatedCostIdr?: number;
   },
 ): DispatchDeps {
   return {
@@ -899,6 +914,7 @@ export function createSupabaseRenderDispatchDeps(
     textSize: opts?.textSize,
     accentColor: opts?.accentColor,
     subtitleColor: opts?.subtitleColor,
+    estimatedCostIdr: opts?.estimatedCostIdr,
     async fetchOwnedJob(jobId, creatorId) {
       return fetchOwnedJobOrThrow(admin, jobId, creatorId);
     },

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, CopyIcon } from '@/components/Icons';
+import { PaymentModal } from '@/components/billing/PaymentModal';
 import {
   getCachedJson,
   invalidateClientCache,
@@ -15,6 +16,7 @@ import {
   ASSIST_CHANGED_EVENT,
   AUDIO_MODE_OPTIONS,
   CREATOR_MODE_OPTIONS,
+  formatRupiahId,
   formatShortDateTimeId,
   getModeLabel,
   notifyAssistStateChanged,
@@ -23,11 +25,15 @@ import {
   VOICE_OPTIONS,
   type AssistStatusDto,
   type AudioModeValue,
+  type BillingStatusDto,
   type BufferConfigDto,
+  type ByokKeyItemDto,
   type CreatorModeValue,
   type CreatorProfileDto,
+  type PendingAdminQrisOrderDto,
   type PublishModeValue,
   type TrendNoteDto,
+  type WalletSummaryDto,
 } from '@/lib/ui/creator-labels';
 
 interface PairingResult {
@@ -127,6 +133,58 @@ export default function SettingsPage() {
   );
   const [loggingOut, setLoggingOut] = useState(false);
 
+  // Fase 2: Billing & BYO API Keys
+  const [billingStatus, setBillingStatus] = useState<BillingStatusDto | null>(
+    null,
+  );
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [byokKeys, setByokKeys] = useState<ByokKeyItemDto[]>([]);
+  const [byokKeyInputs, setByokKeyInputs] = useState<Record<string, string>>(
+    {},
+  );
+  const [byokModelInputs, setByokModelInputs] = useState<
+    Record<string, string>
+  >({});
+  const [savingByokProvider, setSavingByokProvider] = useState<string | null>(
+    null,
+  );
+  const [deletingByokProvider, setDeletingByokProvider] = useState<
+    string | null
+  >(null);
+  const [adminBillingOrders, setAdminBillingOrders] = useState<
+    PendingAdminQrisOrderDto[]
+  >([]);
+  const [reviewingOrderId, setReviewingOrderId] = useState<string | null>(null);
+
+  const loadBillingAndByokSoft = useCallback(async (isAdminOwner = false) => {
+    const [billingRes, keysRes, adminBillingRes] = await Promise.allSettled([
+      apiFetch<BillingStatusDto>('/api/billing/status'),
+      apiFetch<{ keys: ByokKeyItemDto[] }>('/api/creator/api-keys'),
+      isAdminOwner
+        ? apiFetch<{ orders: PendingAdminQrisOrderDto[] }>('/api/admin/billing')
+        : Promise.resolve({ orders: [] as PendingAdminQrisOrderDto[] }),
+    ]);
+    if (billingRes.status === 'fulfilled') {
+      setBillingStatus(billingRes.value);
+    }
+    if (keysRes.status === 'fulfilled') {
+      const list = keysRes.value.keys ?? [];
+      setByokKeys(list);
+      setByokModelInputs((prev) => {
+        const next = { ...prev };
+        for (const item of list) {
+          if (item.preferredModel && !next[item.provider]) {
+            next[item.provider] = item.preferredModel;
+          }
+        }
+        return next;
+      });
+    }
+    if (adminBillingRes.status === 'fulfilled') {
+      setAdminBillingOrders(adminBillingRes.value.orders ?? []);
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
       const [profileRes, bufferRes, trendsRes, assistRes] = await Promise.all([
@@ -159,6 +217,9 @@ export default function SettingsPage() {
 
       setTrends(trendsRes.trends ?? []);
       setAssist(assistRes);
+      void loadBillingAndByokSoft(
+        assistRes.role === 'admin' && !assistRes.isAdminAssist,
+      );
     } catch (err) {
       if (err instanceof ApiUnauthorizedError) {
         router.replace('/login');
@@ -170,7 +231,7 @@ export default function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, loadBillingAndByokSoft]);
 
   useEffect(() => {
     void loadAll();
@@ -418,6 +479,126 @@ export default function SettingsPage() {
       );
     } finally {
       setSavingTrend(false);
+    }
+  };
+
+  const handleSaveByokKey = async (provider: ByokKeyItemDto['provider']) => {
+    if (isAdminAssist || savingByokProvider) return;
+    const rawApiKey = (byokKeyInputs[provider] ?? '').trim();
+    if (!rawApiKey) {
+      setErrorMsg('Masukkan API Key terlebih dahulu sebelum menyimpan.');
+      return;
+    }
+
+    setSavingByokProvider(provider);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{ key: ByokKeyItemDto }>(
+        '/api/creator/api-keys',
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider,
+            rawApiKey,
+            preferredModel: (byokModelInputs[provider] ?? '').trim() || null,
+          }),
+        },
+      );
+      setByokKeys((prev) =>
+        prev.map((item) => (item.provider === provider ? res.key : item)),
+      );
+      setByokKeyInputs((prev) => ({ ...prev, [provider]: '' }));
+      setSuccessMsg(`API Key ${res.key.label} tersimpan terenkripsi.`);
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        router.replace('/login');
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menyimpan API Key.',
+      );
+    } finally {
+      setSavingByokProvider(null);
+    }
+  };
+
+  const handleDeleteByokKey = async (provider: ByokKeyItemDto['provider']) => {
+    if (isAdminAssist || deletingByokProvider) return;
+    setDeletingByokProvider(provider);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await apiFetch(
+        `/api/creator/api-keys?provider=${encodeURIComponent(provider)}`,
+        { method: 'DELETE' },
+      );
+      setByokKeys((prev) =>
+        prev.map((item) =>
+          item.provider === provider
+            ? {
+                ...item,
+                connected: false,
+                keyHint: null,
+                preferredModel: null,
+                isActive: false,
+                updatedAt: null,
+              }
+            : item,
+        ),
+      );
+      setByokKeyInputs((prev) => ({ ...prev, [provider]: '' }));
+      setSuccessMsg('API Key pribadi berhasil dihapus.');
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        router.replace('/login');
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghapus API Key.',
+      );
+    } finally {
+      setDeletingByokProvider(null);
+    }
+  };
+
+  const handleAdminReviewQris = async (
+    orderId: string,
+    decision: 'approve' | 'reject',
+  ) => {
+    if (isAdminAssist || reviewingOrderId) return;
+    setReviewingOrderId(orderId);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await apiFetch<{
+        orderId: string;
+        status: 'paid' | 'cancelled';
+        creditsGranted: number;
+      }>('/api/admin/billing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId, decision }),
+      });
+      setAdminBillingOrders((prev) =>
+        prev.filter((o) => o.order_id !== orderId),
+      );
+      setSuccessMsg(
+        res.status === 'paid'
+          ? `Order QRIS ${res.orderId} disetujui (+${res.creditsGranted} kredit).`
+          : `Order QRIS ${res.orderId} ditolak.`,
+      );
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        router.replace('/login');
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memproses verifikasi QRIS.',
+      );
+    } finally {
+      setReviewingOrderId(null);
     }
   };
 
@@ -913,6 +1094,216 @@ export default function SettingsPage() {
         </form>
       </section>
 
+      {/* 3B. Paket & Kredit AI (Midtrans) */}
+      <section
+        id="billing"
+        className="surface-card space-y-4 rounded-[24px] p-5"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#111827]">
+              Paket &amp; Kredit AI (Midtrans)
+            </h2>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#475569]">
+              Pilih langganan Pro Bulanan (Rp99.000/30 video) atau bayar satuan per video (Rp5.000/video).
+            </p>
+          </div>
+          <span
+            className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+              billingStatus?.wallet.isProActive
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
+            }`}
+          >
+            {billingStatus?.wallet.isProActive ? 'Pro Aktif' : 'Paket Gratis'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3">
+            <p className="text-xs font-medium text-[#475569]">Kredit Bulanan</p>
+            <p className="mt-0.5 tabular-nums text-lg font-bold text-[#111827]">
+              {billingStatus?.wallet.monthlyCreditsRemaining ?? 0}
+            </p>
+          </div>
+          <div className="rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3">
+            <p className="text-xs font-medium text-[#475569]">Kredit Satuan</p>
+            <p className="mt-0.5 tabular-nums text-lg font-bold text-[#111827]">
+              {billingStatus?.wallet.paygCreditsRemaining ?? 0}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={isAdminAssist}
+          onClick={() => setPaymentModalOpen(true)}
+          className="pressable cta-primary min-h-[46px] w-full rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+        >
+          Pilih Paket / Beli Kredit Video
+        </button>
+
+        {billingStatus?.orders && billingStatus.orders.length > 0 ? (
+          <div className="space-y-2 pt-1">
+            <p className="text-xs font-semibold text-[#475569]">
+              Riwayat Transaksi Terakhir
+            </p>
+            <ul className="space-y-1.5">
+              {billingStatus.orders.slice(0, 5).map((ord) => (
+                <li
+                  key={ord.order_id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-black/[0.06] bg-[#F4F6FA] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-[#111827]">
+                      {ord.product_type === 'pro_monthly'
+                        ? 'Pro Bulanan (30 Kredit)'
+                        : `Satuan (${ord.quantity} Kredit)`}
+                    </p>
+                    <p className="font-mono text-[11px] text-[#475569]">
+                      {ord.order_id}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="tabular-nums font-bold text-[#111827]">
+                      {formatRupiahId(ord.amount_idr)}
+                    </p>
+                    <p className="text-[11px] font-semibold uppercase text-[#475569]">
+                      {ord.status}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </section>
+
+      <PaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        billingStatus={billingStatus}
+        onPaymentSuccess={(wallet: WalletSummaryDto) => {
+          setBillingStatus((prev) => (prev ? { ...prev, wallet } : prev));
+          void loadBillingAndByokSoft();
+        }}
+      />
+
+      {/* 3C. Kunci API Pribadi (BYO API Key) */}
+      <section
+        id="byok"
+        className="surface-card space-y-4 rounded-[24px] p-5"
+      >
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-[#111827]">
+            Kunci API Pribadi (BYO API Key)
+          </h2>
+          <p className="text-xs leading-relaxed text-[#475569]">
+            Pakai kuota model berbayar milik Anda sendiri. Seluruh kunci dienkripsi AES-256-GCM di server dan tidak pernah dikirim balik dalam bentuk teks asli.
+          </p>
+        </div>
+
+        <div className="rounded-[14px] border border-sky-200 bg-sky-50/85 p-3 text-xs leading-relaxed text-sky-950">
+          <strong>Catatan Gemini:</strong> Langganan chat web consumer (<em>Gemini Pro / Google One</em> di gemini.google.com) terpisah dari kuota API developer. Yang dapat diinput di sini adalah <strong>Gemini API Key</strong> dari Google AI Studio (<code>aistudio.google.com/apikey</code>).
+        </div>
+
+        <div className="space-y-3">
+          {byokKeys.map((item) => {
+            const savingThis = savingByokProvider === item.provider;
+            const deletingThis = deletingByokProvider === item.provider;
+            return (
+              <div
+                key={item.provider}
+                className="space-y-2.5 rounded-[16px] border border-black/[0.07] bg-[#F4F6FA] p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-bold text-[#111827]">
+                      {item.label}
+                    </p>
+                    <p className="text-xs text-[#475569]">
+                      {item.categoryLabel} · Default: <code>{item.defaultModel}</code>
+                    </p>
+                  </div>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      item.connected
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : 'border-black/[0.08] bg-white text-[#475569]'
+                    }`}
+                  >
+                    {item.connected
+                      ? `Tersimpan ${item.keyHint ?? ''}`
+                      : 'Belum Diisi'}
+                  </span>
+                </div>
+
+                <p className="text-xs leading-relaxed text-[#475569]">
+                  {item.setupHint}
+                </p>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    disabled={isAdminAssist || savingThis}
+                    aria-label={`API Key ${item.label}`}
+                    value={byokKeyInputs[item.provider] ?? ''}
+                    onChange={(e) =>
+                      setByokKeyInputs((prev) => ({
+                        ...prev,
+                        [item.provider]: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      item.connected
+                        ? 'Isi kunci baru untuk mengganti...'
+                        : item.placeholder
+                    }
+                    className="studio-input text-xs"
+                  />
+                  <input
+                    type="text"
+                    disabled={isAdminAssist || savingThis}
+                    aria-label={`Model opsional ${item.label}`}
+                    value={byokModelInputs[item.provider] ?? ''}
+                    onChange={(e) =>
+                      setByokModelInputs((prev) => ({
+                        ...prev,
+                        [item.provider]: e.target.value,
+                      }))
+                    }
+                    placeholder={`Model opsional (${item.defaultModel})`}
+                    className="studio-input text-xs"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isAdminAssist || savingThis}
+                    onClick={() => void handleSaveByokKey(item.provider)}
+                    className="pressable min-h-[40px] flex-1 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    {savingThis ? 'Menyimpan...' : `Simpan ${item.label}`}
+                  </button>
+                  {item.connected ? (
+                    <button
+                      type="button"
+                      disabled={isAdminAssist || deletingThis}
+                      onClick={() => void handleDeleteByokKey(item.provider)}
+                      className="pressable min-h-[40px] rounded-xl border border-rose-300 bg-white px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      {deletingThis ? '...' : 'Hapus'}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* 4. Izin Bantuan Admin */}
       <section className="surface-card space-y-3 rounded-[24px] p-5">
         <h2 className="text-base font-bold text-[#111827]">
@@ -1130,6 +1521,74 @@ export default function SettingsPage() {
               Belum ada kreator yang mengaktifkan izin Bantuan Admin saat ini.
             </p>
           )}
+
+          {!isAdminAssist ? (
+            <div className="space-y-2.5 border-t border-amber-200/80 pt-3">
+              <h3 className="text-sm font-bold text-amber-950">
+                Verifikasi Pembayaran QRIS
+              </h3>
+              {adminBillingOrders.length === 0 ? (
+                <p className="rounded-[14px] border border-amber-200 bg-white px-3.5 py-3 text-xs text-[#475569]">
+                  Belum ada pesanan QRIS yang menunggu konfirmasi.
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {adminBillingOrders.map((ord) => (
+                    <li
+                      key={ord.order_id}
+                      className="space-y-2 rounded-[14px] border border-black/[0.08] bg-white p-3.5"
+                    >
+                      <div className="flex items-start justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-[#111827]">
+                            {ord.creator_display_name} ·{' '}
+                            {formatRupiahId(ord.amount_idr)}
+                          </p>
+                          <p className="font-mono text-[11px] text-[#475569]">
+                            {ord.order_id} (+{ord.credits_granted} kredit)
+                          </p>
+                          {ord.payer_note ? (
+                            <p className="mt-0.5 text-xs text-[#475569]">
+                              Catatan: {ord.payer_note}
+                            </p>
+                          ) : null}
+                        </div>
+                        <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                          {ord.status === 'awaiting_verification'
+                            ? 'Sudah Transfer'
+                            : 'Menunggu'}
+                        </span>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={reviewingOrderId === ord.order_id}
+                          onClick={() =>
+                            void handleAdminReviewQris(ord.order_id, 'approve')
+                          }
+                          className="pressable min-h-[40px] flex-1 rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                        >
+                          {reviewingOrderId === ord.order_id
+                            ? '...'
+                            : 'Setujui Kredit'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={reviewingOrderId === ord.order_id}
+                          onClick={() =>
+                            void handleAdminReviewQris(ord.order_id, 'reject')
+                          }
+                          className="pressable min-h-[40px] rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
         </section>
       ) : null}
 

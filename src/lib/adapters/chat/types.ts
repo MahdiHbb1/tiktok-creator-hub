@@ -106,6 +106,7 @@ export interface ActiveDraftPatch {
 export interface ChatCreatorProfile {
   id: string;
   display_name: string;
+  role?: 'creator' | 'admin';
   default_mode: CreatorMode;
   default_audio_mode?: AudioMode;
   telegram_user_id?: number | null;

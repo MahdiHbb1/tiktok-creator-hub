@@ -47,6 +47,7 @@ import {
   type ExecFileFn,
   type WordTiming,
 } from './tts-edge';
+import { synthesizeWithPremiumTts } from './tts-premium';
 
 const execFileAsync = promisify(execFile);
 
@@ -1010,12 +1011,19 @@ export async function executeRenderJob(
 
               const sceneTtsDir = path.join(workDir, `tts-scene-${i}`);
               mkdirSync(sceneTtsDir, { recursive: true });
-              const ttsRes = await synthesizeTts(
-                sceneText,
-                manifest.voiceId,
-                sceneTtsDir,
-                { execFileFn: execFn },
-              );
+              const premiumRes = manifest.ttsProvider
+                ? await synthesizeWithPremiumTts(
+                    sceneText,
+                    manifest.ttsProvider,
+                    sceneTtsDir,
+                    { fetchFn, execFileFn: execFn },
+                  )
+                : null;
+              const ttsRes =
+                premiumRes ??
+                (await synthesizeTts(sceneText, manifest.voiceId, sceneTtsDir, {
+                  execFileFn: execFn,
+                }));
               if ('audioPath' in ttsRes) {
                 const audioMeta = await probeVideoMeta(ttsRes.audioPath, execFn);
                 const maxWordSec =
@@ -1117,12 +1125,20 @@ export async function executeRenderJob(
             }
           }
         } else if (manifest.voiceoverScript?.trim()) {
-          const ttsResult = await synthesizeTts(
-            manifest.voiceoverScript.trim(),
-            manifest.voiceId,
-            workDir,
-            { execFileFn: execFn },
-          );
+          const scriptText = manifest.voiceoverScript.trim();
+          const premiumResult = manifest.ttsProvider
+            ? await synthesizeWithPremiumTts(
+                scriptText,
+                manifest.ttsProvider,
+                workDir,
+                { fetchFn, execFileFn: execFn },
+              )
+            : null;
+          const ttsResult =
+            premiumResult ??
+            (await synthesizeTts(scriptText, manifest.voiceId, workDir, {
+              execFileFn: execFn,
+            }));
           if ('audioPath' in ttsResult) {
             audioPath = ttsResult.audioPath;
             if (finalSubtitles.length === 0 && ttsResult.wordTimings.length > 0) {

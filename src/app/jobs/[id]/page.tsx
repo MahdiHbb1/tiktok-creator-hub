@@ -23,8 +23,10 @@ import {
   type PublishFormPayload,
   type SubtitleStyleOptions,
 } from '@/components/jobs/VideoPreviewAndSubtitleEditor';
+import { PaymentModal } from '@/components/billing/PaymentModal';
 import {
   apiFetch,
+  ApiHttpError,
   ApiUnauthorizedError,
   ASSIST_CHANGED_EVENT,
   copyTextToClipboard,
@@ -103,6 +105,10 @@ export default function JobStudioPage() {
   const [retrying, setRetrying] = useState(false);
   const [savingStyleSample, setSavingStyleSample] = useState(false);
   const [styleSaved, setStyleSaved] = useState(false);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [billingReasonMsg, setBillingReasonMsg] = useState<string | null>(null);
+  const [lastPendingRenderOpts, setLastPendingRenderOpts] =
+    useState<StartRenderOptions | null>(null);
   const [copiedScriptCaption, setCopiedScriptCaption] = useState(false);
   const [uploadingVoiceNote, setUploadingVoiceNote] = useState(false);
 
@@ -356,11 +362,21 @@ export default function JobStudioPage() {
           ...(opts?.subtitleColor
             ? { subtitleColor: opts.subtitleColor }
             : {}),
+          ...(opts?.qualityTier ? { qualityTier: opts.qualityTier } : {}),
         }),
       });
       setJob((prev) => (prev ? { ...prev, status: 'rendering_video' } : prev));
       setSuccessMsg('Antrean render video 9:16 telah dikirim ke worker.');
     } catch (err) {
+      if (
+        err instanceof ApiHttpError &&
+        (err.status === 402 || err.code === 'INSUFFICIENT_CREDITS')
+      ) {
+        setLastPendingRenderOpts(opts ?? null);
+        setBillingReasonMsg(err.message);
+        setPaymentModalOpen(true);
+        return;
+      }
       const msg =
         err instanceof Error ? err.message : 'Gagal memulai proses render video.';
       if (
@@ -836,10 +852,30 @@ export default function JobStudioPage() {
               )
             }
             onStartRender={handleStartFullRender}
+            onOpenBilling={() => {
+              setBillingReasonMsg(null);
+              setPaymentModalOpen(true);
+            }}
             startingRender={startingRender}
           />
         </div>
       ) : null}
+
+      <PaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        reasonMessage={billingReasonMsg}
+        onPaymentSuccess={() => {
+          setBillingReasonMsg(null);
+          setSuccessMsg('Kredit berhasil ditambahkan! Anda bisa langsung melanjutkan render.');
+          if (lastPendingRenderOpts) {
+            const retryOpts = lastPendingRenderOpts;
+            setLastPendingRenderOpts(null);
+            setPaymentModalOpen(false);
+            void handleStartFullRender(retryOpts);
+          }
+        }}
+      />
 
       {job.status === 'rendering_video' ? (
         <section className="surface-card space-y-3 rounded-[24px] border border-sky-200/80 p-5">

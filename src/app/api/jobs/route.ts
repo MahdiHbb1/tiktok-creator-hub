@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
+import { resolveCreatorApiKey } from '@/lib/byok/byok-service';
 import { createGeminiLlmAdapter } from '@/lib/adapters/llm/gemini';
 import { AudioModeSchema, CreatorModeSchema } from '@/lib/adapters/llm/types';
 import {
@@ -287,7 +288,17 @@ export async function POST(req: Request): Promise<NextResponse> {
       );
     }
 
-    const llm = createGeminiLlmAdapter(env.GEMINI_API_KEY);
+    const userGeminiKey = await resolveCreatorApiKey(
+      admin,
+      ctx.effectiveCreatorId,
+      'gemini',
+      env.TOKEN_ENCRYPTION_KEY,
+    );
+    const llm = createGeminiLlmAdapter(
+      userGeminiKey?.apiKey ?? env.GEMINI_API_KEY,
+      {},
+      userGeminiKey?.preferredModel ?? undefined,
+    );
     const job = await createJobAndDraftBlueprint(
       ctx,
       {

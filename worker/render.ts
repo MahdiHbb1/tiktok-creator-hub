@@ -48,6 +48,7 @@ import {
   type WordTiming,
 } from './tts-edge';
 import { synthesizeWithPremiumTts } from './tts-premium';
+import { synthesizeWithGeminiTts } from './tts-gemini';
 
 const execFileAsync = promisify(execFile);
 
@@ -1019,8 +1020,23 @@ export async function executeRenderJob(
                     { fetchFn, execFileFn: execFn },
                   )
                 : null;
+              const geminiRes =
+                !premiumRes && manifest.geminiTts
+                  ? await synthesizeWithGeminiTts(
+                      sceneText,
+                      {
+                        apiKey: manifest.geminiTts.apiKey,
+                        model: manifest.geminiTts.model,
+                        voiceId: manifest.voiceId,
+                        voiceName: manifest.geminiTts.voiceName,
+                      },
+                      sceneTtsDir,
+                      { fetchFn, execFileFn: execFn },
+                    )
+                  : null;
               const ttsRes =
                 premiumRes ??
+                geminiRes ??
                 (await synthesizeTts(sceneText, manifest.voiceId, sceneTtsDir, {
                   execFileFn: execFn,
                 }));
@@ -1134,8 +1150,23 @@ export async function executeRenderJob(
                 { fetchFn, execFileFn: execFn },
               )
             : null;
+          const geminiResult =
+            !premiumResult && manifest.geminiTts
+              ? await synthesizeWithGeminiTts(
+                  scriptText,
+                  {
+                    apiKey: manifest.geminiTts.apiKey,
+                    model: manifest.geminiTts.model,
+                    voiceId: manifest.voiceId,
+                    voiceName: manifest.geminiTts.voiceName,
+                  },
+                  workDir,
+                  { fetchFn, execFileFn: execFn },
+                )
+              : null;
           const ttsResult =
             premiumResult ??
+            geminiResult ??
             (await synthesizeTts(scriptText, manifest.voiceId, workDir, {
               execFileFn: execFn,
             }));

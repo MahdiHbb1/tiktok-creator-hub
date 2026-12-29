@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getEnv } from '@/lib/env';
@@ -5,6 +6,10 @@ import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { resolveAuthContext } from '@/lib/auth/session';
 import { AudioModeSchema } from '@/lib/adapters/llm/types';
 import { generateFreeKeyframe } from '@/lib/adapters/image/free-image-router';
+import {
+  downloadStockVideoBytes,
+  searchFreeVerticalStockVideo,
+} from '@/lib/adapters/video/free-stock-video';
 import { resolveCreatorApiKey } from '@/lib/byok/byok-service';
 import { enhanceVisualPromptForFreeImage } from '@/lib/prompt/prompts-catalog';
 
@@ -422,8 +427,61 @@ export async function POST(
           ),
         ]);
 
+        const hasStockVideoProvider = Boolean(
+          env.PEXELS_API_KEY?.trim() || env.PIXABAY_API_KEY?.trim(),
+        );
+
         const settled = await Promise.allSettled(
           aiScenes.map(async (scene) => {
+            if (hasStockVideoProvider && !falByok && !replicateByok) {
+              const stockClip = await searchFreeVerticalStockVideo(
+                scene.visual_prompt.trim(),
+                {
+                  pexelsApiKey: env.PEXELS_API_KEY,
+                  pixabayApiKey: env.PIXABAY_API_KEY,
+                },
+              );
+              if (stockClip) {
+                const videoBytes = await downloadStockVideoBytes(
+                  stockClip.downloadUrl,
+                );
+                if (videoBytes) {
+                  const inputId = randomUUID();
+                  const storagePath = assertJobEphemeralStoragePath(
+                    `${ctx.effectiveCreatorId}/${id}/${inputId}.mp4`,
+                    ctx,
+                    id,
+                  );
+                  const { error: vidUploadErr } = await admin.storage
+                    .from(INPUTS_EPHEMERAL_BUCKET)
+                    .upload(storagePath, videoBytes, {
+                      contentType: 'video/mp4',
+                      upsert: false,
+                    });
+                  if (!vidUploadErr) {
+                    const { error: inputInsertErr } = await admin
+                      .from('job_inputs')
+                      .insert({
+                        id: inputId,
+                        job_id: id,
+                        creator_id: ctx.effectiveCreatorId,
+                        input_type: 'product_clip',
+                        storage_path: storagePath,
+                        mime_type: 'video/mp4',
+                        file_size_bytes: videoBytes.byteLength,
+                      });
+                    if (!inputInsertErr) {
+                      return {
+                        sceneId: scene.id,
+                        kind: 'video' as const,
+                        jobInputId: inputId,
+                      };
+                    }
+                  }
+                }
+              }
+            }
+
             const generated = await generateFreeKeyframe(
               enhanceVisualPromptForFreeImage(scene.visual_prompt.trim()),
               {
@@ -451,13 +509,32 @@ export async function POST(
             if (uploadError) {
               throw uploadError;
             }
-            return { sceneId: scene.id, storagePath };
+            return { sceneId: scene.id, kind: 'image' as const, storagePath };
           }),
         );
 
         const generatedPathByScene = new Map<string, string>();
+        const stockInputIdByScene = new Map<string, string>();
         for (const result of settled) {
           if (result.status !== 'fulfilled') {
+            continue;
+          }
+          if (result.value.kind === 'video') {
+            const { sceneId, jobInputId } = result.value;
+            const { error: sceneUpdateErr } = await admin
+              .from('job_scenes')
+              .update({
+                visual_type: 'user_clip',
+                job_input_id: jobInputId,
+                generated_media_path: null,
+              })
+              .eq('id', sceneId)
+              .eq('job_id', id)
+              .eq('creator_id', ctx.effectiveCreatorId);
+            if (sceneUpdateErr) {
+              throw sceneUpdateErr;
+            }
+            stockInputIdByScene.set(sceneId, jobInputId);
             continue;
           }
           const { sceneId, storagePath } = result.value;
@@ -473,14 +550,23 @@ export async function POST(
           generatedPathByScene.set(sceneId, storagePath);
         }
 
-        scenes = fetchedScenes.map((scene) =>
-          generatedPathByScene.has(scene.id)
-            ? {
-                ...scene,
-                generated_media_path: generatedPathByScene.get(scene.id)!,
-              }
-            : scene,
-        );
+        scenes = fetchedScenes.map((scene) => {
+          if (stockInputIdByScene.has(scene.id)) {
+            return {
+              ...scene,
+              visual_type: 'user_clip' as const,
+              job_input_id: stockInputIdByScene.get(scene.id)!,
+              generated_media_path: null,
+            };
+          }
+          if (generatedPathByScene.has(scene.id)) {
+            return {
+              ...scene,
+              generated_media_path: generatedPathByScene.get(scene.id)!,
+            };
+          }
+          return scene;
+        });
 
         nextStatus = 'awaiting_visual_approval';
         const { data: finalizedJob, error: finalizeError } = await admin

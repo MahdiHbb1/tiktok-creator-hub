@@ -188,6 +188,12 @@ export interface RenderTtsProviderConfig {
   voiceId?: string;
 }
 
+export interface RenderGeminiTtsConfig {
+  apiKey: string;
+  model?: string;
+  voiceName?: string;
+}
+
 export interface BuildManifestInput {
   jobId: string;
   renderRunId: string;
@@ -197,6 +203,7 @@ export interface BuildManifestInput {
   renderKind: RenderKind;
   voiceId?: string;
   ttsProvider?: RenderTtsProviderConfig;
+  geminiTts?: RenderGeminiTtsConfig;
   title?: string | null;
   hookText?: string | null;
   voiceoverScript?: string | null;
@@ -264,6 +271,7 @@ export interface SignedRenderManifest {
   renderKind: RenderKind;
   voiceId: string;
   ttsProvider?: RenderTtsProviderConfig;
+  geminiTts?: RenderGeminiTtsConfig;
   title: string | null;
   hookText: string | null;
   voiceoverScript: string | null;
@@ -591,6 +599,7 @@ export async function buildSignedRenderManifest(
     renderKind: input.renderKind,
     voiceId: input.voiceId?.trim() || 'id-ID-GadisNeural',
     ...(input.ttsProvider ? { ttsProvider: input.ttsProvider } : {}),
+    ...(input.geminiTts ? { geminiTts: input.geminiTts } : {}),
     title: input.title ?? null,
     hookText: input.hookText ?? null,
     voiceoverScript: input.voiceoverScript ?? null,

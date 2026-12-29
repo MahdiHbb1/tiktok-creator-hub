@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import { getEnv } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
 import { UnauthorizedError } from '@/lib/auth/session';
-import { resolveFirstAvailableByokKey } from '@/lib/byok/byok-service';
+import {
+  resolveCreatorApiKey,
+  resolveFirstAvailableByokKey,
+} from '@/lib/byok/byok-service';
 import {
   CreatorValidationError,
   isValidUuid,
@@ -30,6 +33,7 @@ import {
   verifyRenderRequestSignature,
   VideoFontPresetSchema,
   VideoTextSizeSchema,
+  type RenderGeminiTtsConfig,
   type RenderKind,
   type RenderTtsProviderConfig,
 } from '@/lib/media/render-dispatch';
@@ -276,6 +280,23 @@ export async function GET(req: Request): Promise<NextResponse> {
       }
     }
 
+    let geminiTts: RenderGeminiTtsConfig | undefined;
+    if (!ttsProvider && job.audio_mode === 'edge_tts') {
+      const byokGemini = await resolveCreatorApiKey(
+        admin,
+        job.creator_id,
+        'gemini',
+        env.TOKEN_ENCRYPTION_KEY,
+      );
+      const geminiKey = byokGemini?.apiKey || env.GEMINI_API_KEY?.trim();
+      if (geminiKey) {
+        geminiTts = {
+          apiKey: geminiKey,
+          model: env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts',
+        };
+      }
+    }
+
     const rawTransition = url.searchParams.get('transition')?.trim();
     const rawMotionTemplate = url.searchParams.get('motion_template')?.trim();
     const rawFontPreset = url.searchParams.get('font')?.trim();
@@ -311,6 +332,7 @@ export async function GET(req: Request): Promise<NextResponse> {
         renderKind: run.render_kind,
         voiceId,
         ...(ttsProvider ? { ttsProvider } : {}),
+        ...(geminiTts ? { geminiTts } : {}),
         title: job.title,
         hookText: job.hook_text,
         voiceoverScript: job.voiceover_script,

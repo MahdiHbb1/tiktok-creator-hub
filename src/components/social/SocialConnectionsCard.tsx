@@ -49,8 +49,10 @@ function PlatformGlyph({ platform }: { platform: SocialPlatformValue }) {
 
 export function SocialConnectionsCard({
   isAdminAssist = false,
+  isAdmin = false,
 }: {
   isAdminAssist?: boolean;
+  isAdmin?: boolean;
 }) {
   const [connections, setConnections] = useState<SocialConnectionItemDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -122,6 +124,7 @@ export function SocialConnectionsCard({
   };
 
   const connectedCount = connections.filter((c) => c.connected).length;
+  const hasUnconfigured = connections.some((c) => !c.configured);
 
   return (
     <section
@@ -134,13 +137,19 @@ export function SocialConnectionsCard({
             Koneksi Platform Sosial (1-Klik)
           </h2>
           <p className="text-xs leading-relaxed text-[#A1A9BC]">
-            Hubungkan TikTok, Instagram, Facebook, Threads, dan X sekali klik untuk langsung kirim video atau carousel.
+            Hubungkan TikTok, Instagram, Facebook, Threads, dan X sekali klik — login ke akun masing-masing lalu otomatis terhubung.
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-white/[0.12] bg-[#0E1117] px-2.5 py-1 text-xs font-semibold tabular-nums text-[#F8FAFC]">
           {connectedCount}/5 Aktif
         </span>
       </div>
+
+      {isAdmin && hasUnconfigured ? (
+        <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-100">
+          <strong>Info Admin (cukup 1× untuk semua user):</strong> Kunci OAuth App hanya dipasang sekali di env server/Vercel oleh pemilik aplikasi — user biasa tidak perlu mengisi kunci apa pun dan cukup klik <strong>Hubungkan</strong>.
+        </div>
+      ) : null}
 
       {feedback ? (
         <div
@@ -193,7 +202,7 @@ export function SocialConnectionsCard({
                       </span>
                     ) : !item.configured ? (
                       <span className="rounded-full border border-amber-400/25 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-200">
-                        Butuh OAuth App
+                        {isAdmin ? 'Butuh Setup 1×' : 'Segera Aktif'}
                       </span>
                     ) : null}
                   </div>
@@ -202,9 +211,9 @@ export function SocialConnectionsCard({
                       ? item.username
                         ? `@${item.username.replace(/^@/, '')}`
                         : item.displayName || 'Akun aktif siap publikasi'
-                      : item.configured
+                      : item.configured || !isAdmin
                         ? item.description
-                        : `Tambahkan ${item.envHint}`}
+                        : `Setup server 1×: ${item.envHint}`}
                   </p>
                 </div>
               </div>
@@ -218,6 +227,10 @@ export function SocialConnectionsCard({
                 >
                   {disconnecting === item.platform ? '...' : 'Putuskan'}
                 </button>
+              ) : !item.configured && !isAdmin ? (
+                <span className="inline-flex min-h-[40px] shrink-0 items-center rounded-xl border border-white/[0.10] bg-white/[0.05] px-3.5 py-1.5 text-xs font-semibold text-[#94A3B8]">
+                  Segera
+                </span>
               ) : (
                 <a
                   href={`/api/social/oauth/${encodeURIComponent(item.platform)}/start`}

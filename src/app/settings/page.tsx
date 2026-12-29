@@ -921,7 +921,10 @@ export default function SettingsPage() {
       </form>
 
       {/* 1B. Koneksi Platform Sosial (1-Klik: TikTok, IG, FB, Threads, X) */}
-      <SocialConnectionsCard isAdminAssist={isAdminAssist} />
+      <SocialConnectionsCard
+        isAdminAssist={isAdminAssist}
+        isAdmin={isAdminActor && !isAdminAssist}
+      />
 
       {/* 2. Integrasi Telegram */}
       <section className="surface-card space-y-3.5 rounded-[24px] p-5">

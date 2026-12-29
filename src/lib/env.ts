@@ -61,6 +61,15 @@ const envSchema = z.object({
   OPENAI_API_KEY: optionalNonEmptyString,
   FAL_API_KEY: optionalNonEmptyString,
   REPLICATE_API_TOKEN: optionalNonEmptyString,
+  // Fase B: 1-Click Social OAuth (TikTok, Instagram, Facebook, Threads, X)
+  TIKTOK_CLIENT_KEY: optionalNonEmptyString,
+  TIKTOK_CLIENT_SECRET: optionalNonEmptyString,
+  META_APP_ID: optionalNonEmptyString,
+  META_APP_SECRET: optionalNonEmptyString,
+  THREADS_APP_ID: optionalNonEmptyString,
+  THREADS_APP_SECRET: optionalNonEmptyString,
+  X_CLIENT_ID: optionalNonEmptyString,
+  X_CLIENT_SECRET: optionalNonEmptyString,
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

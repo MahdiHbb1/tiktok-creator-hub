@@ -11,7 +11,7 @@ interface NavItem {
   icon: (active: boolean) => ReactNode;
 }
 
-const HIDDEN_PREFIXES = ['/login', '/signup', '/onboarding'];
+const HIDDEN_PREFIXES = ['/login', '/signup', '/onboarding', '/legal'];
 
 const NAV_ITEMS: NavItem[] = [
   {

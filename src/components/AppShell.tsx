@@ -14,7 +14,7 @@ import {
   type AssistStatusDto,
 } from '@/lib/ui/creator-labels';
 
-const AUTH_EXEMPT_PATHS = ['/login', '/signup'];
+const AUTH_EXEMPT_PATHS = ['/login', '/signup', '/legal'];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();

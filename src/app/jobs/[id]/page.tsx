@@ -24,6 +24,8 @@ import {
   type SubtitleStyleOptions,
 } from '@/components/jobs/VideoPreviewAndSubtitleEditor';
 import { PaymentModal } from '@/components/billing/PaymentModal';
+import { CarouselPreviewPanel } from '@/components/jobs/CarouselPreviewPanel';
+import { isCarouselJob } from '@/lib/media/carousel-slide';
 import {
   apiFetch,
   ApiHttpError,
@@ -582,8 +584,8 @@ export default function JobStudioPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-16 animate-pulse rounded-2xl bg-white" />
-        <div className="h-64 animate-pulse rounded-2xl bg-white" />
+        <div className="h-16 animate-pulse rounded-2xl bg-[#1A1E29]" />
+        <div className="h-64 animate-pulse rounded-2xl bg-[#1A1E29]" />
       </div>
     );
   }
@@ -593,7 +595,7 @@ export default function JobStudioPage() {
       <div className="space-y-4">
         <div
           role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-900"
+          className="rounded-2xl border border-rose-400/30 bg-rose-500/15 p-4 text-sm font-medium text-rose-200"
         >
           {errorMsg || 'Proyek video tidak ditemukan.'}
         </div>
@@ -604,14 +606,14 @@ export default function JobStudioPage() {
               setLoading(true);
               void loadJobBundle();
             }}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/[0.11] px-4 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18]"
           >
             <RefreshIcon className="h-3.5 w-3.5" />
             <span>Muat Ulang</span>
           </button>
           <Link
             href="/"
-            className="pressable surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#18181B]"
+            className="pressable surface-card inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-[#F8FAFC]"
           >
             <ArrowLeftIcon className="h-3.5 w-3.5" />
             <span>Kembali ke Beranda</span>
@@ -640,7 +642,7 @@ export default function JobStudioPage() {
           <Link
             href="/"
             prefetch={true}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-black/[0.07] bg-white/85 px-3 text-xs font-semibold text-[#18181B] hover:bg-white"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#1A1E29] px-3 text-xs font-semibold text-[#F8FAFC] hover:bg-[#222736]"
           >
             <ArrowLeftIcon className="h-3.5 w-3.5" />
             <span>Beranda</span>
@@ -653,13 +655,13 @@ export default function JobStudioPage() {
         </div>
 
         <div className="space-y-1">
-          <p className="text-xs font-semibold text-[#475569]">
+          <p className="text-xs font-semibold text-[#A1A9BC]">
             {getModeLabel(job.mode)}
           </p>
-          <h1 className="text-xl font-bold tracking-tight text-[#111827]">
+          <h1 className="text-xl font-bold tracking-tight text-[#F8FAFC]">
             {displayTitle}
           </h1>
-          <p className="tabular-nums text-xs text-[#475569]">
+          <p className="tabular-nums text-xs text-[#A1A9BC]">
             Diperbarui {formatShortDateTimeId(job.updated_at || job.created_at)}
           </p>
         </div>
@@ -680,14 +682,14 @@ export default function JobStudioPage() {
               <li key={label} className="space-y-1">
                 <div
                   className={`h-1.5 rounded-full transition-colors duration-200 ${
-                    idx <= stageIdx ? 'bg-[#111827]' : 'bg-black/[0.08]'
+                    idx <= stageIdx ? 'bg-[#F8FAFC]' : 'bg-white/12'
                   }`}
                 />
                 <span
                   className={`block text-xs font-medium ${
                     idx === stageIdx
-                      ? 'font-semibold text-[#111827]'
-                      : 'text-[#475569]'
+                      ? 'font-semibold text-[#F8FAFC]'
+                      : 'text-[#A1A9BC]'
                   }`}
                 >
                   {label}
@@ -701,7 +703,7 @@ export default function JobStudioPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
         >
           {errorMsg}
         </div>
@@ -710,7 +712,7 @@ export default function JobStudioPage() {
       {successMsg ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+          className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-200"
         >
           {successMsg}
         </div>
@@ -718,16 +720,16 @@ export default function JobStudioPage() {
 
       {job.status === 'idea_received' ? (
         <section className="surface-card space-y-3 rounded-[24px] p-5">
-          <h2 className="text-base font-bold text-[#111827]">
+          <h2 className="text-base font-bold text-[#F8FAFC]">
             Sedang Menyusun Draf Naskah...
           </h2>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Ide Anda sedang diproses sesuai gaya bahasa kreator. Halaman ini diperbarui otomatis.
           </p>
           <button
             type="button"
             onClick={() => void loadJobBundle()}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F4F6FA]"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117]"
           >
             <RefreshIcon className="h-3.5 w-3.5" />
             <span>Segarkan Status</span>
@@ -749,26 +751,30 @@ export default function JobStudioPage() {
 
       {job.status === 'script_ready' ? (
         <div className="space-y-4">
-          <VlogTeleprompterPanel
-            jobId={job.id}
-            talkingPoints={talkingPoints}
-            voiceoverScript={job.voiceover_script}
-            hookText={job.hook_text}
-            soundNote={job.sound_note}
-            productLinkNote={job.product_link_note}
-            inputs={inputs}
-            showUpload={false}
-          />
+          {isCarouselJob(job.sound_note) ? (
+            <CarouselPreviewPanel job={job} scenes={scenes} />
+          ) : (
+            <VlogTeleprompterPanel
+              jobId={job.id}
+              talkingPoints={talkingPoints}
+              voiceoverScript={job.voiceover_script}
+              hookText={job.hook_text}
+              soundNote={job.sound_note}
+              productLinkNote={job.product_link_note}
+              inputs={inputs}
+              showUpload={false}
+            />
+          )}
 
           <section className="surface-card space-y-3 rounded-[24px] p-5">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-[#111827]">
+              <h2 className="text-base font-bold text-[#F8FAFC]">
                 Caption Siap Salin (1-Tap)
               </h2>
               <button
                 type="button"
                 onClick={() => void handleCopyScriptCaption()}
-                className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#111827] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/[0.11] px-4 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18]"
               >
                 {copiedScriptCaption ? (
                   <CheckIcon className="h-3.5 w-3.5" />
@@ -778,7 +784,7 @@ export default function JobStudioPage() {
                 <span>{copiedScriptCaption ? 'Tersalin' : 'Salin Caption'}</span>
               </button>
             </div>
-            <pre className="whitespace-pre-wrap rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3.5 font-sans text-xs leading-relaxed text-[#111827]">
+            <pre className="whitespace-pre-wrap rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3.5 font-sans text-xs leading-relaxed text-[#F8FAFC]">
               {cleanCaptionForScriptOnly || 'Belum ada caption.'}
             </pre>
             <button
@@ -791,7 +797,7 @@ export default function JobStudioPage() {
               <span>Tandai Sudah Tayang di TikTok</span>
             </button>
             {isAdminAssist ? (
-              <p className="text-xs text-amber-900">
+              <p className="text-xs text-amber-200">
                 Tombol publish dikunci selama Mode Bantuan Admin aktif.
               </p>
             ) : null}
@@ -819,10 +825,10 @@ export default function JobStudioPage() {
           {job.mode === 'product_promo' &&
           job.audio_mode === 'creator_voice_note' ? (
             <section className="surface-card space-y-2.5 rounded-[24px] p-4">
-              <h2 className="text-sm font-bold text-[#111827]">
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
                 Voice Note Asli Narator
               </h2>
-              <p className="text-xs leading-relaxed text-[#475569]">
+              <p className="text-xs leading-relaxed text-[#A1A9BC]">
                 {hasVoiceNoteInput
                   ? 'Voice note asli sudah terpasang pada proyek ini. Unggah file baru jika ingin menggantinya.'
                   : 'Unggah rekaman suara asli Anda (M4A, MP3, OGG, WebM, maks. 50 MB) sebelum merender video.'}
@@ -835,7 +841,7 @@ export default function JobStudioPage() {
                 onChange={(e) =>
                   void handleVoiceNoteUpload(e.target.files?.[0])
                 }
-                className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#111827] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white/[0.14] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#F8FAFC]"
               />
             </section>
           ) : null}
@@ -878,20 +884,20 @@ export default function JobStudioPage() {
       />
 
       {job.status === 'rendering_video' ? (
-        <section className="surface-card space-y-3 rounded-[24px] border border-sky-200/80 p-5">
-          <span className="inline-flex rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-900">
+        <section className="surface-card space-y-3 rounded-[24px] border border-sky-400/30/80 p-5">
+          <span className="inline-flex rounded-lg border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-200">
             Merender Video 9:16
           </span>
-          <h2 className="text-base font-bold text-[#111827]">
+          <h2 className="text-base font-bold text-[#F8FAFC]">
             Video Anda Sedang Dirakit...
           </h2>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Worker menggabungkan visual, suara, dan subtitle secara paralel. Notifikasi akan dikirim segera setelah video siap.
           </p>
           <button
             type="button"
             onClick={() => void loadJobBundle()}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#111827] hover:bg-[#F4F6FA]"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117]"
           >
             <RefreshIcon className="h-3.5 w-3.5" />
             <span>Cek Status Render Sekarang</span>
@@ -929,14 +935,14 @@ export default function JobStudioPage() {
 
       {job.status === 'archived' ? (
         <section className="surface-card space-y-3 rounded-[24px] p-5">
-          <h2 className="text-base font-bold text-[#111827]">
+          <h2 className="text-base font-bold text-[#F8FAFC]">
             Proyek Diarsipkan
           </h2>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Proyek ini sudah selesai masa simpannya atau diarsipkan. Anda tetap dapat menyalin caption terakhir di bawah.
           </p>
           {cleanCaptionForScriptOnly ? (
-            <pre className="whitespace-pre-wrap rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3 font-sans text-xs text-[#111827]">
+            <pre className="whitespace-pre-wrap rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3 font-sans text-xs text-[#F8FAFC]">
               {cleanCaptionForScriptOnly}
             </pre>
           ) : null}
@@ -944,11 +950,11 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'failed' ? (
-        <section className="space-y-3 rounded-[24px] border border-rose-200 bg-rose-50/85 p-5">
+        <section className="space-y-3 rounded-[24px] border border-rose-400/30 bg-rose-500/15/85 p-5">
           <h2 className="text-base font-bold text-rose-950">
             Proses Terhenti Sementara
           </h2>
-          <p className="text-xs leading-relaxed text-rose-900">
+          <p className="text-xs leading-relaxed text-rose-200">
             {job.error_message ||
               'Terjadi kendala saat memproses proyek ini. Coba ulangi dari tahap terakhir.'}
           </p>
@@ -971,14 +977,14 @@ export default function JobStudioPage() {
 
       <section className="surface-card rounded-[24px] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-[#475569]">Kelola proyek ini</p>
+          <p className="text-xs font-medium text-[#A1A9BC]">Kelola proyek ini</p>
           {confirmDelete ? (
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={deleting}
                 onClick={() => setConfirmDelete(false)}
-                className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#475569]"
+                className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-xs font-semibold text-[#A1A9BC]"
               >
                 Batal
               </button>
@@ -995,7 +1001,7 @@ export default function JobStudioPage() {
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#475569] hover:border-rose-300 hover:text-rose-700"
+              className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3.5 py-2 text-xs font-semibold text-[#A1A9BC] hover:border-rose-400/35 hover:text-rose-300"
             >
               Hapus Proyek
             </button>

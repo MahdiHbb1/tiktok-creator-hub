@@ -203,10 +203,10 @@ export default function AssetsPage() {
   return (
     <div className="space-y-6">
       <header className="glass-hero space-y-1 rounded-[24px] p-4">
-        <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+        <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
           Galeri Aset & Referensi
         </h1>
-        <p className="text-sm leading-relaxed text-[#475569]">
+        <p className="text-sm leading-relaxed text-[#A1A9BC]">
           Simpan foto produk asli, logo merek, atau referensi karakter agar siap dipakai kapan saja.
         </p>
       </header>
@@ -214,7 +214,7 @@ export default function AssetsPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-2xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
         >
           {errorMsg}
         </div>
@@ -223,7 +223,7 @@ export default function AssetsPage() {
       {successMsg ? (
         <div
           role="status"
-          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+          className="rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-200"
         >
           {successMsg}
         </div>
@@ -233,14 +233,14 @@ export default function AssetsPage() {
         onSubmit={handleUpload}
         className="surface-card space-y-4 rounded-[24px] p-5"
       >
-        <h2 className="text-base font-bold text-[#111827]">
+        <h2 className="text-base font-bold text-[#F8FAFC]">
           Tambah Aset Baru
         </h2>
 
         <div className="space-y-1.5">
           <label
             htmlFor="asset-type"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Jenis Aset
           </label>
@@ -256,7 +256,7 @@ export default function AssetsPage() {
               </option>
             ))}
           </select>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             {ASSET_TYPE_OPTIONS.find((o) => o.value === assetType)?.hint}
           </p>
         </div>
@@ -264,7 +264,7 @@ export default function AssetsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="asset-label"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Nama / Label Aset
           </label>
@@ -283,7 +283,7 @@ export default function AssetsPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="asset-file"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Pilih File Gambar (JPG, PNG, WebP — maks. 5 MB)
           </label>
@@ -293,19 +293,19 @@ export default function AssetsPage() {
             type="file"
             accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#111827] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+            className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white/[0.14] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#F8FAFC]"
           />
         </div>
 
         {assetType === 'product_photo' ? (
-          <div className="space-y-3 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3.5">
-            <p className="text-xs font-semibold text-[#111827]">
+          <div className="space-y-3 rounded-[16px] border border-white/[0.07] bg-[#0E1117] p-3.5">
+            <p className="text-xs font-semibold text-[#F8FAFC]">
               Detail Produk (opsional — membantu penulisan naskah)
             </p>
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-price"
-                className="block text-xs font-semibold text-[#475569]"
+                className="block text-xs font-semibold text-[#A1A9BC]"
               >
                 Harga / Promo
               </label>
@@ -322,7 +322,7 @@ export default function AssetsPage() {
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-selling-points"
-                className="block text-xs font-semibold text-[#475569]"
+                className="block text-xs font-semibold text-[#A1A9BC]"
               >
                 Keunggulan Utama
               </label>
@@ -339,7 +339,7 @@ export default function AssetsPage() {
             <div className="space-y-1.5">
               <label
                 htmlFor="asset-keranjang"
-                className="block text-xs font-semibold text-[#475569]"
+                className="block text-xs font-semibold text-[#A1A9BC]"
               >
                 Catatan Keranjang / Tautan
               </label>
@@ -356,7 +356,7 @@ export default function AssetsPage() {
           </div>
         ) : null}
 
-        <p className="text-xs leading-relaxed text-[#475569]">
+        <p className="text-xs leading-relaxed text-[#A1A9BC]">
           Catatan privasi: unggah hanya foto produk atau materi TikTok publik (hindari foto KTP, dokumen pribadi, atau info rekening).
         </p>
 
@@ -371,7 +371,7 @@ export default function AssetsPage() {
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="tabular-nums text-base font-bold text-[#111827]">
+          <h2 className="tabular-nums text-base font-bold text-[#F8FAFC]">
             Koleksi Anda ({filteredAssets.length})
           </h2>
         </div>
@@ -382,8 +382,8 @@ export default function AssetsPage() {
             onClick={() => setFilterType('all')}
             className={`pressable min-h-[44px] shrink-0 rounded-[12px] px-3.5 py-2 text-xs font-semibold ${
               filterType === 'all'
-                ? 'bg-white text-[#111827] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
-                : 'text-[#475569] hover:text-[#111827]'
+                ? 'bg-[#1A1E29] text-[#F8FAFC] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
+                : 'text-[#A1A9BC] hover:text-[#F8FAFC]'
             }`}
           >
             Semua
@@ -395,8 +395,8 @@ export default function AssetsPage() {
               onClick={() => setFilterType(opt.value)}
               className={`pressable min-h-[44px] shrink-0 rounded-[12px] px-3.5 py-2 text-xs font-semibold ${
                 filterType === opt.value
-                  ? 'bg-white text-[#111827] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
-                  : 'text-[#475569] hover:text-[#111827]'
+                  ? 'bg-[#1A1E29] text-[#F8FAFC] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
+                  : 'text-[#A1A9BC] hover:text-[#F8FAFC]'
               }`}
             >
               {opt.label}
@@ -405,9 +405,9 @@ export default function AssetsPage() {
         </div>
 
         {loading ? (
-          <div className="h-36 animate-pulse rounded-[24px] bg-white/80" />
+          <div className="h-36 animate-pulse rounded-[24px] bg-[#1A1E29]" />
         ) : filteredAssets.length === 0 ? (
-          <div className="surface-card rounded-[24px] p-6 text-center text-xs text-[#475569]">
+          <div className="surface-card rounded-[24px] p-6 text-center text-xs text-[#A1A9BC]">
             Belum ada aset di kategori ini. Unggah foto produk atau referensi pertama Anda di atas.
           </div>
         ) : (
@@ -433,7 +433,7 @@ export default function AssetsPage() {
                   className="surface-card overflow-hidden rounded-[24px] p-4"
                 >
                   <div className="flex gap-3.5">
-                    <div className="media-frame h-20 w-20 shrink-0 overflow-hidden rounded-[14px] bg-[#F4F6FA]">
+                    <div className="media-frame h-20 w-20 shrink-0 overflow-hidden rounded-[14px] bg-[#0E1117]">
                       {asset.signedUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
@@ -442,7 +442,7 @@ export default function AssetsPage() {
                           className="h-full w-full object-cover"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-xs text-[#475569]">
+                        <div className="flex h-full w-full items-center justify-center text-xs text-[#A1A9BC]">
                           Foto
                         </div>
                       )}
@@ -450,42 +450,42 @@ export default function AssetsPage() {
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex rounded-lg border border-black/[0.08] bg-[#F4F6FA] px-2.5 py-0.5 text-xs font-semibold text-[#475569]">
+                        <span className="inline-flex rounded-lg border border-white/[0.10] bg-[#0E1117] px-2.5 py-0.5 text-xs font-semibold text-[#A1A9BC]">
                           {getAssetTypeLabel(asset.asset_type)}
                         </span>
-                        <span className="tabular-nums text-xs text-[#475569]">
+                        <span className="tabular-nums text-xs text-[#A1A9BC]">
                           {formatShortDateTimeId(asset.created_at)}
                         </span>
                       </div>
-                      <h3 className="truncate text-sm font-bold text-[#111827]">
+                      <h3 className="truncate text-sm font-bold text-[#F8FAFC]">
                         {asset.label}
                       </h3>
                       {metaPrice ? (
-                        <p className="tabular-nums text-xs font-semibold text-[#111827]">
+                        <p className="tabular-nums text-xs font-semibold text-[#F8FAFC]">
                           {metaPrice}
                         </p>
                       ) : null}
                       {metaPoints ? (
-                        <p className="line-clamp-2 text-xs text-[#475569]">
+                        <p className="line-clamp-2 text-xs text-[#A1A9BC]">
                           {metaPoints}
                         </p>
                       ) : null}
                       {metaDescriptor ? (
-                        <p className="line-clamp-2 text-xs text-[#475569]">
+                        <p className="line-clamp-2 text-xs text-[#A1A9BC]">
                           Ciri visual: {metaDescriptor}
                         </p>
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-end gap-2 border-t border-black/[0.06] pt-3">
+                  <div className="mt-3 flex items-center justify-end gap-2 border-t border-white/[0.07] pt-3">
                     {confirming ? (
                       <>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(null)}
                           disabled={deletingId === asset.id}
-                          className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#475569]"
+                          className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-xs font-semibold text-[#A1A9BC]"
                         >
                           Batal
                         </button>
@@ -504,7 +504,7 @@ export default function AssetsPage() {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(asset.id)}
-                        className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#475569] hover:border-rose-300 hover:text-rose-700"
+                        className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3.5 py-2 text-xs font-semibold text-[#A1A9BC] hover:border-rose-400/35 hover:text-rose-300"
                       >
                         Hapus Aset
                       </button>

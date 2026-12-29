@@ -70,19 +70,19 @@ export default function LoginPage() {
         <div className="flex items-center gap-3">
           <BrandMark className="h-11 w-11" />
           <div className="min-w-0">
-            <p className="text-base font-bold tracking-tight text-[#111827]">
+            <p className="text-base font-bold tracking-tight text-[#F8FAFC]">
               TikTok Creator Hub
             </p>
-            <p className="text-xs font-medium text-[#475569]">
+            <p className="text-xs font-medium text-[#A1A9BC]">
               Studio produksi video harian
             </p>
           </div>
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
             Masuk ke Studio Anda
           </h1>
-          <p className="text-sm leading-relaxed text-[#475569]">
+          <p className="text-sm leading-relaxed text-[#A1A9BC]">
             Kelola ide video, galeri foto produk, dan jadwal tayang TikTok dari satu tempat.
           </p>
         </div>
@@ -95,7 +95,7 @@ export default function LoginPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="login-email"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Email
           </label>
@@ -118,7 +118,7 @@ export default function LoginPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="login-password"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Kata Sandi
           </label>
@@ -138,7 +138,7 @@ export default function LoginPage() {
         {errorMsg ? (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+            className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
           >
             {errorMsg}
           </div>
@@ -153,17 +153,17 @@ export default function LoginPage() {
         </button>
       </form>
 
-      <div className="mt-5 space-y-3 text-center text-sm text-[#475569]">
+      <div className="mt-5 space-y-3 text-center text-sm text-[#A1A9BC]">
         <p>
           Belum punya akun?{' '}
           <Link
             href="/signup"
-            className="font-semibold text-[#111827] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
+            className="font-semibold text-[#F8FAFC] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
           >
             Daftar dengan kode undangan
           </Link>
         </p>
-        <p className="text-xs leading-relaxed text-[#475569]">
+        <p className="text-xs leading-relaxed text-[#A1A9BC]">
           Sudah menghubungkan Telegram? Anda dapat masuk langsung lewat tautan cepat dari bot Telegram.
         </p>
       </div>

@@ -477,16 +477,16 @@ export default function NewJobPage() {
     opportunity.grade === 'siap_gas'
       ? {
           label: 'Siap Gas',
-          className: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+          className: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200',
         }
       : opportunity.grade === 'cukup_kuat'
         ? {
             label: 'Cukup Kuat',
-            className: 'border-amber-200 bg-amber-50 text-amber-900',
+            className: 'border-amber-400/25 bg-amber-500/12 text-amber-200',
           }
         : {
             label: 'Perlu Diperkuat',
-            className: 'border-rose-200 bg-rose-50 text-rose-900',
+            className: 'border-rose-400/30 bg-rose-500/15 text-rose-200',
           };
 
   const hasAudioStep = mode === 'product_promo';
@@ -503,7 +503,7 @@ export default function NewJobPage() {
     return (
       <div className="space-y-4">
         <div className="glass-hero h-20 animate-pulse rounded-[24px]" />
-        <div className="h-64 animate-pulse rounded-[24px] bg-white/80" />
+        <div className="h-64 animate-pulse rounded-[24px] bg-[#1A1E29]" />
       </div>
     );
   }
@@ -512,16 +512,16 @@ export default function NewJobPage() {
     <div className="space-y-6">
       <header className="glass-hero flex items-start justify-between gap-3 rounded-[24px] p-4">
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
             Buat Video Baru
           </h1>
-          <p className="text-sm leading-relaxed text-[#475569]">
+          <p className="text-sm leading-relaxed text-[#A1A9BC]">
             Tulis ide singkat, tempel link TikTok, rekam suara, atau pilih foto produk dari galeri.
           </p>
         </div>
         <Link
           href="/"
-          className="pressable inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-black/[0.08] bg-white/90 px-3 text-xs font-semibold text-[#111827] hover:bg-white"
+          className="pressable inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.10] bg-[#1A1E29] px-3 text-xs font-semibold text-[#F8FAFC] hover:bg-[#222736]"
         >
           <ArrowLeftIcon className="h-3.5 w-3.5" />
           <span>Beranda</span>
@@ -533,13 +533,13 @@ export default function NewJobPage() {
       {errorMsg ? (
         <div
           role="alert"
-          className="space-y-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="space-y-2.5 rounded-2xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
         >
           <p>{errorMsg}</p>
           {createdDraftJobId ? (
             <Link
               href={`/jobs/${createdDraftJobId}`}
-              className="pressable inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+              className="pressable inline-flex min-h-[44px] items-center justify-center gap-1 rounded-xl bg-white/[0.11] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18]"
             >
               <span>Buka Draft Konten</span>
               <ChevronRightIcon className="h-3.5 w-3.5" />
@@ -556,7 +556,7 @@ export default function NewJobPage() {
         >
           <h2
             id="new-step-mode-heading"
-            className="text-sm font-bold text-[#111827]"
+            className="text-sm font-bold text-[#F8FAFC]"
           >
             {stepMode}. Pilih Jenis Video
           </h2>
@@ -569,8 +569,8 @@ export default function NewJobPage() {
                   htmlFor={`new-mode-${opt.value}`}
                   className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[14px] border p-3 ${
                     checked
-                      ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#F8FAFC] bg-[#0E1117] ring-1 ring-white/15'
+                      : 'border-white/10 bg-[#1A1E29] hover:border-white/15'
                   }`}
                 >
                   <input
@@ -594,10 +594,10 @@ export default function NewJobPage() {
                     className="mt-0.5 h-4 w-4 accent-[#E11D48]"
                   />
                   <span className="space-y-0.5">
-                    <span className="block text-sm font-semibold text-[#111827]">
+                    <span className="block text-sm font-semibold text-[#F8FAFC]">
                       {opt.label}
                     </span>
-                    <span className="block text-xs leading-relaxed text-[#475569]">
+                    <span className="block text-xs leading-relaxed text-[#A1A9BC]">
                       {opt.description}
                     </span>
                   </span>
@@ -615,7 +615,7 @@ export default function NewJobPage() {
           >
             <h2
               id="new-step-audio-heading"
-              className="text-sm font-bold text-[#111827]"
+              className="text-sm font-bold text-[#F8FAFC]"
             >
               {stepAudio}. Pilihan Suara Narasi
             </h2>
@@ -628,8 +628,8 @@ export default function NewJobPage() {
                     htmlFor={`new-audio-${opt.value}`}
                     className={`pressable flex min-h-[44px] cursor-pointer items-start gap-3 rounded-[14px] border p-3 ${
                       checked
-                        ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                        ? 'border-[#F8FAFC] bg-[#0E1117] ring-1 ring-white/15'
+                        : 'border-white/10 bg-[#1A1E29] hover:border-white/15'
                     }`}
                   >
                     <input
@@ -642,10 +642,10 @@ export default function NewJobPage() {
                       className="mt-0.5 h-4 w-4 accent-[#E11D48]"
                     />
                     <span className="space-y-0.5">
-                      <span className="block text-sm font-semibold text-[#111827]">
+                      <span className="block text-sm font-semibold text-[#F8FAFC]">
                         {opt.label}
                       </span>
-                      <span className="block text-xs leading-relaxed text-[#475569]">
+                      <span className="block text-xs leading-relaxed text-[#A1A9BC]">
                         {opt.description}
                       </span>
                     </span>
@@ -657,14 +657,14 @@ export default function NewJobPage() {
         ) : null}
 
         <section className="surface-card space-y-3.5 rounded-[24px] p-4">
-          <h2 className="text-sm font-bold text-[#111827]">
+          <h2 className="text-sm font-bold text-[#F8FAFC]">
             {stepIdea}. Ide Konten & Referensi TikTok
           </h2>
 
           <div className="space-y-1.5">
             <label
               htmlFor="new-input-text"
-              className="block text-xs font-semibold text-[#111827]"
+              className="block text-xs font-semibold text-[#F8FAFC]"
             >
               Ceritakan Ide Video Anda
             </label>
@@ -682,7 +682,7 @@ export default function NewJobPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="new-ref-url"
-              className="block text-xs font-semibold text-[#111827]"
+              className="block text-xs font-semibold text-[#F8FAFC]"
             >
               Link TikTok Referensi (opsional)
             </label>
@@ -703,13 +703,13 @@ export default function NewJobPage() {
           <div
             className={`space-y-1.5 rounded-[14px] transition-colors duration-150 ${
               highlightManualNotes
-                ? 'border border-amber-400 bg-amber-50 p-2.5'
+                ? 'border border-amber-400 bg-amber-500/12 p-2.5'
                 : 'bg-transparent p-0'
             }`}
           >
             <label
               htmlFor="new-ref-notes"
-              className="block text-xs font-semibold text-[#111827]"
+              className="block text-xs font-semibold text-[#F8FAFC]"
             >
               Catatan / Caption Referensi Manual (opsional)
             </label>
@@ -726,10 +726,10 @@ export default function NewJobPage() {
         </section>
 
         <section className="surface-card space-y-3 rounded-[24px] p-4">
-          <h2 className="text-sm font-bold text-[#111827]">
+          <h2 className="text-sm font-bold text-[#F8FAFC]">
             {stepVoice}. Rekam Suara atau Unggah Audio (opsional, maks. 50 MB)
           </h2>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Cocok bila Anda ingin memakai rekaman suara asli untuk menjelaskan produk.
           </p>
 
@@ -741,7 +741,7 @@ export default function NewJobPage() {
                 className={`pressable inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
                   recording
                     ? 'border-[#E11D48] bg-[#E11D48] text-white'
-                    : 'border-slate-300 bg-white text-[#111827] hover:bg-[#F4F6FA]'
+                    : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC] hover:bg-[#0E1117]'
                 }`}
               >
                 {recording ? (
@@ -760,7 +760,7 @@ export default function NewJobPage() {
                   setAudioFile(null);
                   setAudioInputKey((k) => k + 1);
                 }}
-                className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:text-[#111827]"
+                className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-xs font-semibold text-[#A1A9BC] hover:text-[#F8FAFC]"
               >
                 Hapus Audio ({audioFile.name})
               </button>
@@ -770,7 +770,7 @@ export default function NewJobPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="new-audio-upload"
-              className="block text-xs font-semibold text-[#475569]"
+              className="block text-xs font-semibold text-[#A1A9BC]"
             >
               Atau pilih file audio (M4A, MP3, OGG, WebM)
             </label>
@@ -780,7 +780,7 @@ export default function NewJobPage() {
               type="file"
               accept="audio/mp4,audio/m4a,audio/ogg,audio/webm,audio/mpeg,.m4a,.mp3,.ogg,.opus,.webm"
               onChange={handleAudioFileChange}
-              className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#111827] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+              className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white/[0.14] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#F8FAFC]"
             />
           </div>
         </section>
@@ -790,7 +790,7 @@ export default function NewJobPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="new-product-clip-upload"
-                className="text-sm font-bold text-[#111827]"
+                className="text-sm font-bold text-[#F8FAFC]"
               >
                 {stepProductClip}. Klip Video Produk (opsional, maks. 50 MB)
               </label>
@@ -801,13 +801,13 @@ export default function NewJobPage() {
                     setProductClipFile(null);
                     setProductClipInputKey((k) => k + 1);
                   }}
-                  className="pressable min-h-[44px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:text-[#111827]"
+                  className="pressable min-h-[44px] rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-xs font-semibold text-[#A1A9BC] hover:text-[#F8FAFC]"
                 >
                   Hapus Klip ({productClipFile.name})
                 </button>
               ) : null}
             </div>
-            <p className="text-xs leading-relaxed text-[#475569]">
+            <p className="text-xs leading-relaxed text-[#A1A9BC]">
               Unggah video unboxing atau demo pemakaian (MP4, MOV, WebM). Suara asli klip tetap dipakai jika Anda memilih mode Suara Asli / Tanpa Narasi.
             </p>
             <input
@@ -816,26 +816,26 @@ export default function NewJobPage() {
               type="file"
               accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm,.m4v"
               onChange={handleProductClipChange}
-              className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#111827] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+              className="studio-input block px-3 py-2 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-white/[0.14] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#F8FAFC]"
             />
           </section>
         ) : null}
 
         <section className="surface-card space-y-3 rounded-[24px] p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="tabular-nums text-sm font-bold text-[#111827]">
+            <h2 className="tabular-nums text-sm font-bold text-[#F8FAFC]">
               {stepAssets}. Pilih Aset Produk / Referensi ({selectedAssetIds.length}/10)
             </h2>
             <Link
               href="/assets"
-              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#475569] hover:text-[#111827]"
+              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#A1A9BC] hover:text-[#F8FAFC]"
             >
               + Galeri
             </Link>
           </div>
 
           {assets.length === 0 ? (
-            <div className="rounded-[16px] border border-dashed border-slate-300 bg-[#F4F6FA] p-4 text-center text-xs text-[#475569]">
+            <div className="rounded-[16px] border border-dashed border-white/15 bg-[#0E1117] p-4 text-center text-xs text-[#A1A9BC]">
               Belum ada aset tersimpan di Galeri. Anda bisa tetap lanjut membuat naskah atau menambah foto produk di Galeri Aset.
             </div>
           ) : (
@@ -850,11 +850,11 @@ export default function NewJobPage() {
                       aria-pressed={selected}
                       className={`pressable flex min-h-[60px] w-full items-center gap-3 rounded-[14px] border p-2.5 text-left ${
                         selected
-                          ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-[#F8FAFC] bg-[#0E1117] ring-1 ring-white/15'
+                          : 'border-white/10 bg-[#1A1E29] hover:border-white/15'
                       }`}
                     >
-                      <div className="media-frame h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#F4F6FA]">
+                      <div className="media-frame h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#0E1117]">
                         {asset.signedUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
@@ -863,16 +863,16 @@ export default function NewJobPage() {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-[#475569]">
+                          <div className="flex h-full w-full items-center justify-center text-xs text-[#A1A9BC]">
                             Aset
                           </div>
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-[#111827]">
+                        <p className="truncate text-xs font-bold text-[#F8FAFC]">
                           {asset.label}
                         </p>
-                        <p className="text-xs text-[#475569]">
+                        <p className="text-xs text-[#A1A9BC]">
                           {getAssetTypeLabel(asset.asset_type)}
                         </p>
                       </div>
@@ -881,7 +881,7 @@ export default function NewJobPage() {
                         className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                           selected
                             ? 'border-[#E11D48] bg-[#E11D48] text-white'
-                            : 'border-slate-300 bg-white text-transparent'
+                            : 'border-white/15 bg-[#1A1E29] text-transparent'
                         }`}
                       >
                         <CheckIcon className="h-3 w-3" />
@@ -897,16 +897,16 @@ export default function NewJobPage() {
         {mode !== 'faceless_ai' ? (
           <section className="surface-card space-y-4 rounded-[24px] p-4">
             <div className="space-y-1">
-              <h2 className="text-sm font-bold text-[#111827]">
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
                 {stepStrategy}. Strategi Promosi & Dasar Klaim
               </h2>
-              <p className="text-xs leading-relaxed text-[#475569]">
+              <p className="text-xs leading-relaxed text-[#A1A9BC]">
                 Tentukan sudut jualan dan batas kejujuran klaim agar naskah aman di TikTok Shop.
               </p>
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#111827]">
+              <p className="text-xs font-semibold text-[#F8FAFC]">
                 Sudut Promosi (Marketing Angle)
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -920,8 +920,8 @@ export default function NewJobPage() {
                       onClick={() => setMarketingAngle(opt.value)}
                       className={`pressable flex min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold ${
                         active
-                          ? 'border-[#111827] bg-[#111827] text-white'
-                          : 'border-slate-200 bg-[#F4F6FA] text-[#111827] hover:border-slate-300'
+                          ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                          : 'border-white/10 bg-[#0E1117] text-[#F8FAFC] hover:border-white/15'
                       }`}
                     >
                       <span className="truncate">{opt.shortLabel}</span>
@@ -931,14 +931,14 @@ export default function NewJobPage() {
                 })}
               </div>
               {activeAngleOption ? (
-                <p className="text-xs leading-relaxed text-[#475569]">
+                <p className="text-xs leading-relaxed text-[#A1A9BC]">
                   {activeAngleOption.hint}
                 </p>
               ) : null}
             </div>
 
             <div className="space-y-2">
-              <p className="text-xs font-semibold text-[#111827]">
+              <p className="text-xs font-semibold text-[#F8FAFC]">
                 Dasar Klaim Naskah
               </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -952,11 +952,11 @@ export default function NewJobPage() {
                       onClick={() => setClaimBasis(opt.value)}
                       className={`pressable flex min-h-[44px] flex-col items-start gap-1 rounded-[14px] border p-3 text-left ${
                         active
-                          ? 'border-[#111827] bg-[#F4F6FA] ring-1 ring-[#111827]/10'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-[#F8FAFC] bg-[#0E1117] ring-1 ring-white/15'
+                          : 'border-white/10 bg-[#1A1E29] hover:border-white/15'
                       }`}
                     >
-                      <span className="flex w-full items-center justify-between gap-2 text-xs font-bold text-[#111827]">
+                      <span className="flex w-full items-center justify-between gap-2 text-xs font-bold text-[#F8FAFC]">
                         <span>{opt.label}</span>
                         {active ? (
                           <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#E11D48] text-white">
@@ -964,7 +964,7 @@ export default function NewJobPage() {
                           </span>
                         ) : null}
                       </span>
-                      <span className="text-xs leading-relaxed text-[#475569]">
+                      <span className="text-xs leading-relaxed text-[#A1A9BC]">
                         {opt.hint}
                       </span>
                     </button>
@@ -981,17 +981,17 @@ export default function NewJobPage() {
         >
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-0.5">
-              <h2 className="text-sm font-bold text-[#111827]">
+              <h2 className="text-sm font-bold text-[#F8FAFC]">
                 Skor Kesiapan Konten
               </h2>
-              <p className="text-xs text-[#475569]">
+              <p className="text-xs text-[#A1A9BC]">
                 Penilaian cepat sebelum menyusun draf naskah (langsung di perangkat).
               </p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
-              <span className="font-mono-nums text-lg font-bold tracking-tight text-[#111827]">
+              <span className="font-mono-nums text-lg font-bold tracking-tight text-[#F8FAFC]">
                 {opportunity.totalScore}
-                <span className="text-xs font-medium text-[#475569]">/100</span>
+                <span className="text-xs font-medium text-[#A1A9BC]">/100</span>
               </span>
               <span
                 className={`inline-flex rounded-lg border px-2 py-0.5 text-xs font-semibold ${gradeBadge.className}`}
@@ -1014,19 +1014,19 @@ export default function NewJobPage() {
               return (
                 <div
                   key={label}
-                  className="space-y-1.5 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-2.5"
+                  className="space-y-1.5 rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-2.5"
                 >
                   <div className="flex items-center justify-between gap-1 text-xs">
-                    <span className="font-medium text-[#475569]">{label}</span>
-                    <span className="font-mono-nums font-bold text-[#111827]">
+                    <span className="font-medium text-[#A1A9BC]">{label}</span>
+                    <span className="font-mono-nums font-bold text-[#F8FAFC]">
                       {score}/25
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/[0.08]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/12">
                     <div
                       className={`h-full rounded-full transition-[width] duration-200 ${
                         score >= 18
-                          ? 'bg-[#111827]'
+                          ? 'bg-[#F8FAFC]'
                           : score >= 12
                             ? 'bg-amber-600'
                             : 'bg-[#E11D48]'
@@ -1042,9 +1042,9 @@ export default function NewJobPage() {
           {opportunity.flaggedClaims.length > 0 ? (
             <div
               role="status"
-              className="space-y-2 rounded-[14px] border border-rose-200 bg-rose-50 p-3 text-xs text-rose-950"
+              className="space-y-2 rounded-[14px] border border-rose-400/30 bg-rose-500/15 p-3 text-xs text-rose-950"
             >
-              <div className="flex items-center gap-1.5 font-bold text-rose-900">
+              <div className="flex items-center gap-1.5 font-bold text-rose-200">
                 <ShieldNoticeIcon className="h-4 w-4 shrink-0" />
                 <span>Peringatan Overclaim TikTok Shop</span>
               </div>
@@ -1062,12 +1062,12 @@ export default function NewJobPage() {
           ) : null}
 
           {mode !== 'faceless_ai' && recommendedAngleOption ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-white/[0.07] bg-[#0E1117] px-3 py-2.5">
               <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-medium text-[#475569]">
+                <p className="text-xs font-medium text-[#A1A9BC]">
                   Sudut promosi yang direkomendasikan
                 </p>
-                <p className="text-xs font-bold text-[#111827]">
+                <p className="text-xs font-bold text-[#F8FAFC]">
                   {recommendedAngleOption.label}
                 </p>
               </div>
@@ -1075,12 +1075,12 @@ export default function NewJobPage() {
                 <button
                   type="button"
                   onClick={() => setMarketingAngle(opportunity.recommendedAngle)}
-                  className="pressable inline-flex min-h-[44px] items-center rounded-xl bg-[#111827] px-3 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+                  className="pressable inline-flex min-h-[44px] items-center rounded-xl bg-white/[0.11] px-3 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18]"
                 >
                   Pakai Angle Rekomendasi
                 </button>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-900">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-200">
                   <CheckIcon className="h-3 w-3" />
                   <span>Dipilih</span>
                 </span>
@@ -1090,7 +1090,7 @@ export default function NewJobPage() {
 
           {opportunity.flaggedClaims.length === 0 &&
           opportunity.actionableTips.length > 0 ? (
-            <ul className="space-y-1 text-xs leading-relaxed text-[#475569]">
+            <ul className="space-y-1 text-xs leading-relaxed text-[#A1A9BC]">
               {opportunity.actionableTips.slice(0, 2).map((tip) => (
                 <li key={tip}>• {tip}</li>
               ))}

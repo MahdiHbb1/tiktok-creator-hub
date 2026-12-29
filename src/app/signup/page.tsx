@@ -76,19 +76,19 @@ export default function SignupPage() {
         <div className="flex items-center gap-3">
           <BrandMark className="h-11 w-11" />
           <div className="min-w-0">
-            <p className="text-base font-bold tracking-tight text-[#111827]">
+            <p className="text-base font-bold tracking-tight text-[#F8FAFC]">
               TikTok Creator Hub
             </p>
-            <p className="text-xs font-medium text-[#475569]">
+            <p className="text-xs font-medium text-[#A1A9BC]">
               Studio produksi video harian
             </p>
           </div>
         </div>
         <div className="space-y-1">
-          <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#F8FAFC]">
             Buat Akun Kreator
           </h1>
-          <p className="text-sm leading-relaxed text-[#475569]">
+          <p className="text-sm leading-relaxed text-[#A1A9BC]">
             Masukkan kode undangan untuk menyiapkan profil dan gaya naskah Anda.
           </p>
         </div>
@@ -103,7 +103,7 @@ export default function SignupPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-display-name"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Nama Tampilan Kreator
           </label>
@@ -123,7 +123,7 @@ export default function SignupPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-email"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Email
           </label>
@@ -146,7 +146,7 @@ export default function SignupPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-password"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Kata Sandi (minimal 8 karakter)
           </label>
@@ -167,7 +167,7 @@ export default function SignupPage() {
         <div className="space-y-1.5">
           <label
             htmlFor="signup-invite-code"
-            className="block text-sm font-semibold text-[#111827]"
+            className="block text-sm font-semibold text-[#F8FAFC]"
           >
             Kode Undangan
           </label>
@@ -188,7 +188,7 @@ export default function SignupPage() {
         {errorMsg ? (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+            className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
           >
             {errorMsg}
           </div>
@@ -203,11 +203,11 @@ export default function SignupPage() {
         </button>
       </form>
 
-      <p className="text-center text-sm text-[#475569]">
+      <p className="text-center text-sm text-[#A1A9BC]">
         Sudah punya akun?{' '}
         <Link
           href="/login"
-          className="font-semibold text-[#111827] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
+          className="font-semibold text-[#F8FAFC] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
         >
           Masuk di sini
         </Link>

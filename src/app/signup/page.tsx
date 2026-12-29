@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { BrandMark } from '@/components/Icons';
 import { PrivacyNotice } from '@/components/PrivacyNotice';
 import { notifyAssistStateChanged } from '@/lib/ui/creator-labels';
@@ -96,10 +97,16 @@ export default function SignupPage() {
 
       <PrivacyNotice />
 
-      <form
-        onSubmit={handleSubmit}
-        className="surface-card space-y-4 rounded-[24px] p-5"
-      >
+      <div className="surface-card space-y-4 rounded-[24px] p-5">
+        <GoogleSignInButton label="Daftar cepat dengan Google" />
+
+        <div className="flex items-center gap-3 text-xs text-[#94A3B8]">
+          <span className="h-px flex-1 bg-white/[0.10]" />
+          <span>atau daftar dengan kode undangan</span>
+          <span className="h-px flex-1 bg-white/[0.10]" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <label
             htmlFor="signup-display-name"
@@ -201,7 +208,8 @@ export default function SignupPage() {
         >
           {loading ? 'Mendaftarkan akun...' : 'Daftar & Lanjut'}
         </button>
-      </form>
+        </form>
+      </div>
 
       <p className="text-center text-sm text-[#A1A9BC]">
         Sudah punya akun?{' '}

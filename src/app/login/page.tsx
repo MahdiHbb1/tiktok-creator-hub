@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { BrandMark } from '@/components/Icons';
 import { notifyAssistStateChanged } from '@/lib/ui/creator-labels';
 
@@ -22,6 +23,15 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get('auth_error');
+    if (authErr) {
+      setErrorMsg(authErr);
+    }
+  }, []);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -88,10 +98,16 @@ export default function LoginPage() {
         </div>
       </header>
 
-      <form
-        onSubmit={handleSubmit}
-        className="surface-card space-y-4 rounded-[24px] p-5"
-      >
+      <div className="surface-card space-y-4 rounded-[24px] p-5">
+        <GoogleSignInButton />
+
+        <div className="flex items-center gap-3 text-xs text-[#94A3B8]">
+          <span className="h-px flex-1 bg-white/[0.10]" />
+          <span>atau lanjutkan dengan email</span>
+          <span className="h-px flex-1 bg-white/[0.10]" />
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <label
             htmlFor="login-email"
@@ -151,7 +167,8 @@ export default function LoginPage() {
         >
           {loading ? 'Memproses...' : 'Masuk'}
         </button>
-      </form>
+        </form>
+      </div>
 
       <div className="mt-5 space-y-3 text-center text-sm text-[#A1A9BC]">
         <p>

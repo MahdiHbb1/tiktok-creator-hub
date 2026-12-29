@@ -222,12 +222,12 @@ export function VideoPreviewAndSubtitleEditor({
         <aside
           role="note"
           aria-label="Pengingat Label AIGC TikTok"
-          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950"
+          className="rounded-2xl border border-amber-400/35 bg-amber-500/12 p-4 text-amber-200"
         >
           <p className="text-xs font-bold tracking-wide uppercase">
             Pengingat Kepatuhan TikTok (AIGC)
           </p>
-          <p className="mt-1 text-xs leading-relaxed text-amber-900">
+          <p className="mt-1 text-xs leading-relaxed text-amber-200">
             Video ini menggunakan visual AI. Pastikan Anda mengaktifkan label{' '}
             <strong>&ldquo;AI-generated content&rdquo;</strong> saat mengunggah ke TikTok agar akun tetap aman.
           </p>
@@ -240,21 +240,21 @@ export function VideoPreviewAndSubtitleEditor({
       >
         <div className="flex items-center justify-between gap-2">
           <div>
-            <span className="inline-flex rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-900">
+            <span className="inline-flex rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-200">
               Pratinjau 9:16
             </span>
-            <h2 className="mt-1 text-lg font-bold text-[#111827]">
+            <h2 className="mt-1 text-lg font-bold text-[#F8FAFC]">
               Cek Video, Subtitle & Publikasi
             </h2>
           </div>
           {typeof durationSec === 'number' && durationSec > 0 ? (
-            <span className="font-mono-nums rounded-lg border border-black/[0.08] bg-[#F4F6FA] px-2.5 py-1 text-xs font-semibold text-[#475569]">
+            <span className="font-mono-nums rounded-lg border border-white/[0.10] bg-[#0E1117] px-2.5 py-1 text-xs font-semibold text-[#A1A9BC]">
               {Math.round(durationSec)} dtk
             </span>
           ) : null}
         </div>
 
-        <div className="media-frame mx-auto w-full max-w-[290px] overflow-hidden rounded-[18px] bg-[#111827]">
+        <div className="media-frame mx-auto w-full max-w-[290px] overflow-hidden rounded-[18px] bg-[#F8FAFC]">
           {videoUrl ? (
             <video
               controls
@@ -275,7 +275,7 @@ export function VideoPreviewAndSubtitleEditor({
             type="button"
             onClick={() => void handleShareToPhone()}
             disabled={!videoUrl}
-            className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#111827] px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+            className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.11] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18] disabled:opacity-50"
           >
             <ShareIcon className="h-3.5 w-3.5" />
             <span>Bagikan ke HP</span>
@@ -287,7 +287,7 @@ export function VideoPreviewAndSubtitleEditor({
               download
               target="_blank"
               rel="noopener noreferrer"
-              className="pressable flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-[#111827] hover:bg-[#F4F6FA]"
+              className="pressable flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117]"
             >
               <DownloadIcon className="h-3.5 w-3.5" />
               <span>Unduh MP4</span>
@@ -296,7 +296,7 @@ export function VideoPreviewAndSubtitleEditor({
         </div>
 
         {shareFeedback ? (
-          <p className="text-xs text-[#475569]">{shareFeedback}</p>
+          <p className="text-xs text-[#A1A9BC]">{shareFeedback}</p>
         ) : null}
 
         {onSaveStyleSample ? (
@@ -304,7 +304,7 @@ export function VideoPreviewAndSubtitleEditor({
             type="button"
             disabled={savingStyleSample || styleSaved}
             onClick={() => void onSaveStyleSample()}
-            className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300/90 bg-[#FFFBF2] px-4 py-2.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/70 disabled:opacity-60"
+            className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/30 bg-[#FFFBF2] px-4 py-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-100/70 disabled:opacity-60"
           >
             {styleSaved ? (
               <CheckIcon className="h-3.5 w-3.5" />
@@ -327,21 +327,21 @@ export function VideoPreviewAndSubtitleEditor({
         className="surface-card space-y-3 rounded-[24px] p-5"
       >
         <div className="space-y-1">
-          <h3 className="text-base font-bold text-[#111827]">
+          <h3 className="text-base font-bold text-[#F8FAFC]">
             Edit Subtitle Cepat
           </h3>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Perbaiki salah ketik atau ubah gaya subtitle, lalu tekan re-render tanpa mengulang gambar dan suara.
           </p>
           {isAlreadyPublishedOrScheduled ? (
-            <p className="text-xs font-medium text-amber-900">
+            <p className="text-xs font-medium text-amber-200">
               Video sudah dijadwalkan atau tayang sehingga subtitle tidak dapat diubah.
             </p>
           ) : null}
         </div>
 
         {editedSubtitles.length === 0 ? (
-          <p className="rounded-[14px] border border-dashed border-slate-300 bg-[#F4F6FA] p-3 text-xs text-[#475569]">
+          <p className="rounded-[14px] border border-dashed border-white/15 bg-[#0E1117] p-3 text-xs text-[#A1A9BC]">
             Belum ada segmen subtitle pada video ini.
           </p>
         ) : (
@@ -349,9 +349,9 @@ export function VideoPreviewAndSubtitleEditor({
             {editedSubtitles.map((seg) => (
               <li
                 key={seg.id ?? seg.segment_index}
-                className="space-y-1.5 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3"
+                className="space-y-1.5 rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3"
               >
-                <div className="flex items-center justify-between text-xs font-medium text-[#475569]">
+                <div className="flex items-center justify-between text-xs font-medium text-[#A1A9BC]">
                   <span className="tabular-nums">Baris #{seg.segment_index + 1}</span>
                   <span className="font-mono-nums">
                     {formatMsToTimestamp(seg.start_ms)} -{' '}
@@ -373,15 +373,15 @@ export function VideoPreviewAndSubtitleEditor({
           </ul>
         )}
 
-        <div className="space-y-2.5 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-3">
-          <p className="text-xs font-bold text-[#18181B]">
+        <div className="space-y-2.5 rounded-[18px] border border-white/[0.07] bg-[#0E1117]/85 p-3">
+          <p className="text-xs font-bold text-[#F8FAFC]">
             Gaya Subtitle (Font, Ukuran & Warna)
           </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <div className="space-y-1">
               <label
                 htmlFor="subtitle-font-preset"
-                className="block text-[11px] font-semibold text-[#57534E]"
+                className="block text-[11px] font-semibold text-[#A1A9BC]"
               >
                 Font Subtitle
               </label>
@@ -392,7 +392,7 @@ export function VideoPreviewAndSubtitleEditor({
                 onChange={(e) =>
                   setSubFontPreset(e.target.value as VideoFontPresetValue)
                 }
-                className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-xs text-[#18181B] disabled:opacity-60"
+                className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-xs text-[#F8FAFC] disabled:opacity-60"
               >
                 {VIDEO_FONT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -402,7 +402,7 @@ export function VideoPreviewAndSubtitleEditor({
               </select>
             </div>
             <div className="space-y-1">
-              <span className="block text-[11px] font-semibold text-[#57534E]">
+              <span className="block text-[11px] font-semibold text-[#A1A9BC]">
                 Ukuran Subtitle
               </span>
               <div
@@ -421,8 +421,8 @@ export function VideoPreviewAndSubtitleEditor({
                       onClick={() => setSubTextSize(opt.value)}
                       className={`min-h-[44px] rounded-xl border px-2 py-1.5 text-xs font-bold ${
                         active
-                          ? 'border-[#18181B] bg-[#18181B] text-white'
-                          : 'border-[#D6D3D1] bg-white text-[#18181B]'
+                          ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                          : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC]'
                       } disabled:opacity-60`}
                     >
                       {opt.label}
@@ -435,10 +435,10 @@ export function VideoPreviewAndSubtitleEditor({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-[#57534E]">
+              <span className="text-[11px] font-semibold text-[#A1A9BC]">
                 Warna Teks Subtitle
               </span>
-              <span className="font-mono text-[11px] text-[#57534E]">
+              <span className="font-mono text-[11px] text-[#A1A9BC]">
                 {subColor.toUpperCase()}
               </span>
             </div>
@@ -453,21 +453,21 @@ export function VideoPreviewAndSubtitleEditor({
                     aria-pressed={active}
                     disabled={renderingSubtitles || isAlreadyPublishedOrScheduled}
                     onClick={() => setSubColor(preset.hex)}
-                    className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                    className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-[#1A1E29] ${
                       active
-                        ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
-                        : 'border-black/10 hover:border-black/25'
+                        ? 'border-[#F8FAFC] ring-2 ring-white/25'
+                        : 'border-white/12 hover:border-black/25'
                     } disabled:opacity-60`}
                   >
                     <span
                       aria-hidden="true"
                       style={{ backgroundColor: preset.hex }}
-                      className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
+                      className="h-6 w-6 rounded-full border border-white/20 shadow-xs"
                     />
                   </button>
                 );
               })}
-              <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+              <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-2.5 text-[11px] font-semibold text-[#F8FAFC]">
                 <input
                   type="color"
                   aria-label="Warna Subtitle Kustom"
@@ -500,7 +500,7 @@ export function VideoPreviewAndSubtitleEditor({
               void onSaveSubtitles(editedSubtitles);
             }
           }}
-          className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#18181B] bg-white px-4 py-2.5 text-xs font-bold text-[#18181B] hover:bg-[#FAF9F6] disabled:cursor-not-allowed disabled:opacity-50"
+          className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#F8FAFC] bg-[#1A1E29] px-4 py-2.5 text-xs font-bold text-[#F8FAFC] hover:bg-[#0E1117] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <SubtitlesIcon className="h-4 w-4" />
           <span>
@@ -516,14 +516,14 @@ export function VideoPreviewAndSubtitleEditor({
         className="surface-card space-y-3 rounded-[24px] p-5"
       >
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-base font-bold text-[#111827]">
+          <h3 className="text-base font-bold text-[#F8FAFC]">
             Caption Siap Tempel
           </h3>
           <button
             type="button"
             onClick={() => void handleCopyCaption()}
             disabled={!cleanCaption}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#111827] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-white/[0.11] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18] disabled:opacity-50"
           >
             {copiedCaption ? (
               <CheckIcon className="h-3.5 w-3.5" />
@@ -534,24 +534,24 @@ export function VideoPreviewAndSubtitleEditor({
           </button>
         </div>
 
-        <pre className="whitespace-pre-wrap rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3.5 font-sans text-xs leading-relaxed text-[#111827]">
+        <pre className="whitespace-pre-wrap rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3.5 font-sans text-xs leading-relaxed text-[#F8FAFC]">
           {cleanCaption || 'Belum ada caption.'}
         </pre>
 
         {soundNote.trim() || productNote.trim() ? (
-          <div className="space-y-1.5 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3 text-xs text-[#475569]">
-            <p className="font-semibold text-[#111827]">
+          <div className="space-y-1.5 rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3 text-xs text-[#A1A9BC]">
+            <p className="font-semibold text-[#F8FAFC]">
               Checklist Internal (tidak ikut tersalin):
             </p>
             {soundNote.trim() ? (
               <p className="flex items-start gap-2">
-                <MusicNoteIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569]" />
+                <MusicNoteIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A1A9BC]" />
                 <span>Sound: {soundNote.trim()}</span>
               </p>
             ) : null}
             {productNote.trim() ? (
               <p className="flex items-start gap-2">
-                <ShoppingBagIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#475569]" />
+                <ShoppingBagIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#A1A9BC]" />
                 <span>Keranjang: {productNote.trim()}</span>
               </p>
             ) : null}
@@ -564,10 +564,10 @@ export function VideoPreviewAndSubtitleEditor({
         className="surface-card space-y-4 rounded-[24px] p-5"
       >
         <div className="space-y-1">
-          <h3 className="text-base font-bold text-[#111827]">
+          <h3 className="text-base font-bold text-[#F8FAFC]">
             Jadwalkan & Publikasikan
           </h3>
-          <p className="text-xs leading-relaxed text-[#475569]">
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
             Kirim jadwal ke Buffer atau simpan pengingat agar tidak melewatkan jam tayang terbaik.
           </p>
         </div>
@@ -575,18 +575,18 @@ export function VideoPreviewAndSubtitleEditor({
         {isAdminAssist ? (
           <div
             role="alert"
-            className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs leading-relaxed text-amber-950"
+            className="rounded-xl border border-amber-400/35 bg-amber-500/12 p-3.5 text-xs leading-relaxed text-amber-200"
           >
             <strong>Publish Dikunci Saat Mode Bantuan Admin:</strong> Anda sedang membantu kreator lain. Hanya pemilik akun kreator yang dapat menekan tombol publish atau menjadwalkan ke Buffer.
           </div>
         ) : null}
 
         {!isAdminAssist && !bufferConnected ? (
-          <div className="rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] p-3 text-xs text-[#475569]">
+          <div className="rounded-[14px] border border-white/[0.07] bg-[#0E1117] p-3 text-xs text-[#A1A9BC]">
             Buffer belum terhubung. Anda tetap bisa menyimpan pengingat manual, atau{' '}
             <Link
               href="/settings"
-              className="font-semibold text-[#111827] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
+              className="font-semibold text-[#F8FAFC] underline decoration-slate-300 underline-offset-4 hover:decoration-[#111827]"
             >
               hubungkan Buffer di Pengaturan
             </Link>
@@ -597,7 +597,7 @@ export function VideoPreviewAndSubtitleEditor({
         {formError ? (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+            className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
           >
             {formError}
           </div>
@@ -607,7 +607,7 @@ export function VideoPreviewAndSubtitleEditor({
           <div className="space-y-1.5">
             <label
               htmlFor="publish-scheduled-at"
-              className="block text-xs font-semibold text-[#111827]"
+              className="block text-xs font-semibold text-[#F8FAFC]"
             >
               Tanggal & Jam Tayang
             </label>
@@ -624,7 +624,7 @@ export function VideoPreviewAndSubtitleEditor({
           <div className="space-y-1.5">
             <label
               htmlFor="publish-mode-select"
-              className="block text-xs font-semibold text-[#111827]"
+              className="block text-xs font-semibold text-[#F8FAFC]"
             >
               Cara Publikasi
             </label>
@@ -666,7 +666,7 @@ export function VideoPreviewAndSubtitleEditor({
                 isAdminAssist || publishing || isAlreadyPublishedOrScheduled
               }
               onClick={() => void submitSchedule('manual_share')}
-              className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-[#111827] hover:bg-[#F4F6FA] disabled:cursor-not-allowed disabled:opacity-50"
+              className="pressable inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2.5 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <BellIcon className="h-3.5 w-3.5" />
               <span>Simpan Pengingat Manual (Tanpa Buffer)</span>

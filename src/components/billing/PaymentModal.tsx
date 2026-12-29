@@ -316,11 +316,11 @@ export function PaymentModal({
           <div className="space-y-1">
             <h2
               id="payment-modal-title"
-              className="text-lg font-bold tracking-tight text-[#111827]"
+              className="text-lg font-bold tracking-tight text-[#F8FAFC]"
             >
               Pilih Paket AI Premium
             </h2>
-            <p className="text-xs leading-relaxed text-[#475569]">
+            <p className="text-xs leading-relaxed text-[#A1A9BC]">
               Aktifkan suara AI natural &amp; visual HD untuk render video lebih
               menarik.
             </p>
@@ -329,28 +329,28 @@ export function PaymentModal({
             type="button"
             aria-label="Tutup jendela pembayaran"
             onClick={onClose}
-            className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-sm font-bold text-[#111827] hover:bg-[#F4F6FA]"
+            className="pressable inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#1A1E29] text-sm font-bold text-[#F8FAFC] hover:bg-[#0E1117]"
           >
             ✕
           </button>
         </div>
 
         {reasonMessage ? (
-          <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950">
+          <div className="rounded-xl border border-amber-400/35 bg-amber-500/12 px-3.5 py-2.5 text-xs font-medium text-amber-200">
             {reasonMessage}
           </div>
         ) : null}
 
         {statusData ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-white/[0.07] bg-[#0E1117] px-3.5 py-2.5 text-xs">
             <div>
-              <span className="font-medium text-[#475569]">Kredit: </span>
-              <span className="tabular-nums font-bold text-[#111827]">
+              <span className="font-medium text-[#A1A9BC]">Kredit: </span>
+              <span className="tabular-nums font-bold text-[#F8FAFC]">
                 {statusData.wallet.totalCreditsRemaining} video
                 {statusData.wallet.isProActive ? ' · Pro Aktif' : ''}
               </span>
             </div>
-            <span className="rounded-full border border-black/[0.08] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#111827]">
+            <span className="rounded-full border border-white/[0.10] bg-[#1A1E29] px-2.5 py-0.5 text-[11px] font-semibold text-[#F8FAFC]">
               {statusData.midtransConfigured
                 ? 'Midtrans Snap'
                 : statusData.qrisConfigured
@@ -367,24 +367,24 @@ export function PaymentModal({
             onClick={() => setSelectedPlan('pro_monthly')}
             className={`pressable w-full rounded-[18px] border p-4 text-left transition ${
               selectedPlan === 'pro_monthly'
-                ? 'border-[#E11D48] bg-rose-50/60 ring-2 ring-[#E11D48]/20'
-                : 'border-slate-300 bg-white hover:border-slate-400'
+                ? 'border-[#E11D48] bg-[#E11D48]/14 ring-2 ring-[#E11D48]/20'
+                : 'border-white/15 bg-[#1A1E29] hover:border-white/30'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#111827]">
+                <span className="text-sm font-bold text-[#F8FAFC]">
                   Pro Bulanan
                 </span>
                 <span className="rounded-full bg-[#E11D48] px-2 py-0.5 text-[11px] font-bold text-white">
                   Paling Hemat
                 </span>
               </div>
-              <span className="tabular-nums text-sm font-bold text-[#111827]">
+              <span className="tabular-nums text-sm font-bold text-[#F8FAFC]">
                 {formatRupiahId(proPrice)}/bln
               </span>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+            <p className="mt-1 text-xs leading-relaxed text-[#A1A9BC]">
               Dapat {proCredits} kredit video AI premium (Rp3.300/video),
               berlaku 30 hari.
             </p>
@@ -403,19 +403,19 @@ export function PaymentModal({
             }}
             className={`pressable cursor-pointer rounded-[18px] border p-4 text-left transition ${
               selectedPlan === 'pay_per_video'
-                ? 'border-[#E11D48] bg-rose-50/60 ring-2 ring-[#E11D48]/20'
-                : 'border-slate-300 bg-white hover:border-slate-400'
+                ? 'border-[#E11D48] bg-[#E11D48]/14 ring-2 ring-[#E11D48]/20'
+                : 'border-white/15 bg-[#1A1E29] hover:border-white/30'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-bold text-[#111827]">
+              <span className="text-sm font-bold text-[#F8FAFC]">
                 Bayar per 1 Video
               </span>
-              <span className="tabular-nums text-sm font-bold text-[#111827]">
+              <span className="tabular-nums text-sm font-bold text-[#F8FAFC]">
                 {formatRupiahId(unitPrice)}/video
               </span>
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+            <p className="mt-1 text-xs leading-relaxed text-[#A1A9BC]">
               Beli kredit satuan tanpa langganan bulanan. Kredit tidak pernah
               hangus.
             </p>
@@ -435,8 +435,8 @@ export function PaymentModal({
                       onClick={() => setPaygQuantity(qty)}
                       className={`pressable min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold ${
                         active
-                          ? 'border-[#111827] bg-[#111827] text-white'
-                          : 'border-slate-300 bg-white text-[#111827] hover:bg-[#F4F6FA]'
+                          ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                          : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC] hover:bg-[#0E1117]'
                       }`}
                     >
                       {qty} Video
@@ -448,7 +448,7 @@ export function PaymentModal({
           </div>
         </div>
 
-        <div className="rounded-[14px] border border-sky-200 bg-sky-50/80 px-3.5 py-2.5 text-xs leading-relaxed text-sky-950">
+        <div className="rounded-[14px] border border-sky-400/30 bg-sky-500/12 px-3.5 py-2.5 text-xs leading-relaxed text-sky-100">
           Punya API Key sendiri (Gemini / ElevenLabs / Fal.ai)?{' '}
           <Link
             href="/settings#byok"
@@ -463,7 +463,7 @@ export function PaymentModal({
         {errorMsg ? (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+            className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
           >
             {errorMsg}
           </div>
@@ -472,24 +472,24 @@ export function PaymentModal({
         {successMsg ? (
           <div
             role="status"
-            className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900"
+            className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-200"
           >
             {successMsg}
           </div>
         ) : null}
 
         {pendingQrisCheckout ? (
-          <div className="space-y-3 rounded-[18px] border border-sky-200 bg-white p-4 shadow-sm">
+          <div className="space-y-3 rounded-[18px] border border-sky-400/30 bg-[#1A1E29] p-4 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-sky-900">
+                <p className="text-xs font-bold uppercase tracking-wide text-sky-200">
                   Scan QRIS Langsung
                 </p>
-                <p className="text-sm font-bold text-[#111827]">
+                <p className="text-sm font-bold text-[#F8FAFC]">
                   {pendingQrisCheckout.qris.merchantName}
                 </p>
               </div>
-              <span className="tabular-nums rounded-full bg-rose-50 px-3 py-1 text-sm font-bold text-[#E11D48]">
+              <span className="tabular-nums rounded-full bg-rose-500/15 px-3 py-1 text-sm font-bold text-[#E11D48]">
                 {formatRupiahId(pendingQrisCheckout.qris.amountIdr)}
               </span>
             </div>
@@ -510,10 +510,10 @@ export function PaymentModal({
               </div>
             ) : null}
 
-            <div className="space-y-1 text-xs text-[#475569]">
+            <div className="space-y-1 text-xs text-[#A1A9BC]">
               <p>
                 Order ID:{' '}
-                <code className="font-mono font-semibold text-[#111827]">
+                <code className="font-mono font-semibold text-[#F8FAFC]">
                   {pendingQrisCheckout.order.order_id}
                 </code>
               </p>
@@ -544,16 +544,16 @@ export function PaymentModal({
         ) : null}
 
         {pendingSandboxOrder ? (
-          <div className="space-y-2.5 rounded-[16px] border border-amber-300 bg-amber-50 p-3.5">
+          <div className="space-y-2.5 rounded-[16px] border border-amber-400/35 bg-amber-500/12 p-3.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-amber-950">
+              <span className="font-bold text-amber-200">
                 Mode Sandbox Midtrans
               </span>
-              <span className="font-mono text-[11px] text-amber-900">
+              <span className="font-mono text-[11px] text-amber-200">
                 {pendingSandboxOrder.order_id}
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-amber-950">
+            <p className="text-xs leading-relaxed text-amber-200">
               Kunci Midtrans belum dipasang di server, sehingga pesanan{' '}
               <strong>{formatRupiahId(pendingSandboxOrder.amount_idr)}</strong>{' '}
               dapat disimulasikan langsung di Sandbox.
@@ -576,7 +576,7 @@ export function PaymentModal({
             href={fallbackSnapUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="pressable inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-[#111827] hover:bg-[#F4F6FA]"
+            className="pressable inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2 text-xs font-bold text-[#F8FAFC] hover:bg-[#0E1117]"
           >
             Buka Halaman Pembayaran Midtrans
           </a>

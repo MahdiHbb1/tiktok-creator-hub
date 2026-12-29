@@ -58,17 +58,17 @@ function getVisualTypeBadge(visualType: JobSceneDto['visual_type']): {
     case 'locked_product_photo':
       return {
         label: 'Product-Lock · Foto Asli',
-        className: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+        className: 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200',
       };
     case 'user_clip':
       return {
         label: 'Video Klip Anda',
-        className: 'border-sky-200 bg-sky-50 text-sky-900',
+        className: 'border-sky-400/30 bg-sky-500/15 text-sky-200',
       };
     case 'html_motion_card':
       return {
         label: 'Kartu Promo',
-        className: 'border-amber-200 bg-amber-50 text-amber-900',
+        className: 'border-amber-400/25 bg-amber-500/12 text-amber-200',
       };
     case 'ai_image':
       return {
@@ -223,13 +223,13 @@ export function SceneStoryboardPanel({
       className="surface-card space-y-4 rounded-[24px] p-5"
     >
       <div className="space-y-1">
-        <span className="inline-flex rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+        <span className="inline-flex rounded-lg border border-amber-400/25 bg-amber-500/12 px-2.5 py-0.5 text-xs font-semibold text-amber-200">
           Tahap 2 · Storyboard & Visual
         </span>
-        <h2 className="text-lg font-bold text-[#111827]">
+        <h2 className="text-lg font-bold text-[#F8FAFC]">
           Cek Teks Layar & Urutan Adegan
         </h2>
-        <p className="text-xs leading-relaxed text-[#475569]">
+        <p className="text-xs leading-relaxed text-[#A1A9BC]">
           {mode === 'product_promo'
             ? 'Foto produk dikunci dari Galeri Aset asli Anda (Product-Lock) agar tampilan produk tetap akurat.'
             : 'Periksa teks di layar dan gambar tiap adegan sebelum merender video 9:16.'}
@@ -239,7 +239,7 @@ export function SceneStoryboardPanel({
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
         >
           {errorMsg}
         </div>
@@ -248,14 +248,14 @@ export function SceneStoryboardPanel({
       {statusMsg ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
+          className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-200"
         >
           {statusMsg}
         </div>
       ) : null}
 
       {sortedScenes.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#D6D3D1] bg-[#FAF9F6] p-4 text-center text-xs text-[#57534E]">
+        <div className="rounded-xl border border-dashed border-white/15 bg-[#0E1117] p-4 text-center text-xs text-[#A1A9BC]">
           Belum ada adegan terdaftar untuk proyek ini.
         </div>
       ) : (
@@ -278,11 +278,11 @@ export function SceneStoryboardPanel({
             return (
               <li
                 key={scene.id}
-                className="space-y-3 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-4"
+                className="space-y-3 rounded-[18px] border border-white/[0.07] bg-[#0E1117]/85 p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="tabular-nums inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-[#18181B] px-2 text-xs font-bold text-white">
+                    <span className="tabular-nums inline-flex h-6 min-w-6 items-center justify-center rounded-lg bg-[#F8FAFC] px-2 text-xs font-bold text-white">
                       {scene.scene_index + 1}
                     </span>
                     <span
@@ -291,13 +291,13 @@ export function SceneStoryboardPanel({
                       {badge.label}
                     </span>
                   </div>
-                  <span className="font-mono-nums text-xs font-medium text-[#475569]">
+                  <span className="font-mono-nums text-xs font-medium text-[#A1A9BC]">
                     {scene.duration_sec} dtk
                   </span>
                 </div>
 
                 {linkedAsset?.signedUrl ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white p-2.5">
+                  <div className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#1A1E29] p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={linkedAsset.signedUrl}
@@ -305,10 +305,10 @@ export function SceneStoryboardPanel({
                       className="media-frame h-14 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold text-[#111827]">
+                      <p className="truncate text-xs font-semibold text-[#F8FAFC]">
                         {linkedAsset.label}
                       </p>
-                      <p className="text-xs text-[#475569]">
+                      <p className="text-xs text-[#A1A9BC]">
                         Foto produk terikat ke adegan ini
                       </p>
                     </div>
@@ -316,7 +316,7 @@ export function SceneStoryboardPanel({
                 ) : null}
 
                 {scene.visual_type === 'ai_image' && scene.generated_media_url ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-black/[0.06] bg-white p-2.5">
+                  <div className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#1A1E29] p-2.5">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={scene.generated_media_url}
@@ -324,10 +324,10 @@ export function SceneStoryboardPanel({
                       className="media-frame h-20 w-14 shrink-0 rounded-lg object-cover"
                     />
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#111827]">
+                      <p className="text-xs font-semibold text-[#F8FAFC]">
                         Pratinjau Gambar AI
                       </p>
-                      <p className="text-xs text-[#475569]">
+                      <p className="text-xs text-[#A1A9BC]">
                         Ketuk &ldquo;Buat Ulang Gambar&rdquo; jika ingin variasi lain.
                       </p>
                     </div>
@@ -335,8 +335,8 @@ export function SceneStoryboardPanel({
                 ) : null}
 
                 {scene.narration_text ? (
-                  <p className="text-xs leading-relaxed text-[#475569]">
-                    <strong className="text-[#111827]">Narasi:</strong>{' '}
+                  <p className="text-xs leading-relaxed text-[#A1A9BC]">
+                    <strong className="text-[#F8FAFC]">Narasi:</strong>{' '}
                     {scene.narration_text}
                   </p>
                 ) : null}
@@ -344,7 +344,7 @@ export function SceneStoryboardPanel({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`scene-overlay-${scene.id}`}
-                    className="block text-xs font-semibold text-[#111827]"
+                    className="block text-xs font-semibold text-[#F8FAFC]"
                   >
                     Teks di Layar (Overlay)
                   </label>
@@ -364,7 +364,7 @@ export function SceneStoryboardPanel({
                 <div className="space-y-1.5">
                   <label
                     htmlFor={`scene-motion-${scene.id}`}
-                    className="block text-xs font-semibold text-[#111827]"
+                    className="block text-xs font-semibold text-[#F8FAFC]"
                   >
                     Efek Gerakan Kamera
                   </label>
@@ -390,7 +390,7 @@ export function SceneStoryboardPanel({
                   <div className="space-y-1.5">
                     <label
                       htmlFor={`scene-prompt-${scene.id}`}
-                      className="block text-xs font-semibold text-[#111827]"
+                      className="block text-xs font-semibold text-[#F8FAFC]"
                     >
                       Arahan Gambar AI
                     </label>
@@ -404,7 +404,7 @@ export function SceneStoryboardPanel({
                       }
                       className="studio-input text-xs leading-relaxed"
                     />
-                    <p className="text-xs text-[#475569]">
+                    <p className="text-xs text-[#A1A9BC]">
                       {scene.generated_media_path
                         ? 'Gambar AI sudah tersedia untuk adegan ini.'
                         : 'Gambar AI belum dibuat untuk adegan ini.'}
@@ -417,7 +417,7 @@ export function SceneStoryboardPanel({
                     type="button"
                     disabled={isSaving || isRegenerating}
                     onClick={() => void handleSaveScene(scene)}
-                    className="pressable min-h-[44px] flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#111827] hover:bg-slate-50 disabled:opacity-60"
+                    className="pressable min-h-[44px] flex-1 rounded-xl border border-white/15 bg-[#1A1E29] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-slate-50 disabled:opacity-60"
                   >
                     {isSaving ? 'Menyimpan...' : 'Simpan Adegan'}
                   </button>
@@ -427,7 +427,7 @@ export function SceneStoryboardPanel({
                       type="button"
                       disabled={isSaving || isRegenerating}
                       onClick={() => void handleRegenerateScene(scene)}
-                      className="pressable inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60"
+                      className="pressable inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-white/[0.11] px-3.5 py-2 text-xs font-semibold text-[#F8FAFC] border border-white/15 hover:bg-white/[0.18] disabled:opacity-60"
                     >
                       <RefreshIcon className="h-3.5 w-3.5" />
                       <span>
@@ -444,8 +444,8 @@ export function SceneStoryboardPanel({
 
       {onStartRender ? (
         <div className="space-y-3 pt-1">
-          <div className="space-y-3 rounded-[18px] border border-black/[0.06] bg-[#F4F6FA]/85 p-3.5">
-            <p className="text-xs font-bold text-[#18181B]">
+          <div className="space-y-3 rounded-[18px] border border-white/[0.07] bg-[#0E1117]/85 p-3.5">
+            <p className="text-xs font-bold text-[#F8FAFC]">
               Gaya Video: Font, Ukuran & Warna
             </p>
 
@@ -455,7 +455,7 @@ export function SceneStoryboardPanel({
                   <div className="space-y-1.5">
                     <label
                       htmlFor="render-transition-preset"
-                      className="block text-xs font-semibold text-[#18181B]"
+                      className="block text-xs font-semibold text-[#F8FAFC]"
                     >
                       Transisi Antar-Adegan
                     </label>
@@ -467,7 +467,7 @@ export function SceneStoryboardPanel({
                           e.target.value as SceneTransitionPresetValue,
                         )
                       }
-                      className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                      className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-sm text-[#F8FAFC]"
                     >
                       {SCENE_TRANSITION_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -482,7 +482,7 @@ export function SceneStoryboardPanel({
                   <div className="space-y-1.5">
                     <label
                       htmlFor="render-motion-template"
-                      className="block text-xs font-semibold text-[#18181B]"
+                      className="block text-xs font-semibold text-[#F8FAFC]"
                     >
                       Gaya Kartu Gerak
                     </label>
@@ -494,7 +494,7 @@ export function SceneStoryboardPanel({
                           e.target.value as MotionCardTemplateValue,
                         )
                       }
-                      className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                      className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-sm text-[#F8FAFC]"
                     >
                       {MOTION_TEMPLATE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -511,7 +511,7 @@ export function SceneStoryboardPanel({
               <div className="space-y-1.5">
                 <label
                   htmlFor="render-font-preset"
-                  className="block text-xs font-semibold text-[#18181B]"
+                  className="block text-xs font-semibold text-[#F8FAFC]"
                 >
                   Pilihan Font Video
                 </label>
@@ -521,7 +521,7 @@ export function SceneStoryboardPanel({
                   onChange={(e) =>
                     setFontPreset(e.target.value as VideoFontPresetValue)
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-[#D6D3D1] bg-white px-3 py-2 text-sm text-[#18181B]"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#1A1E29] px-3 py-2 text-sm text-[#F8FAFC]"
                 >
                   {VIDEO_FONT_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -532,7 +532,7 @@ export function SceneStoryboardPanel({
               </div>
 
               <div className="space-y-1.5">
-                <span className="block text-xs font-semibold text-[#18181B]">
+                <span className="block text-xs font-semibold text-[#F8FAFC]">
                   Ukuran Teks Video
                 </span>
                 <div
@@ -550,8 +550,8 @@ export function SceneStoryboardPanel({
                         onClick={() => setTextSize(opt.value)}
                         className={`min-h-[44px] rounded-xl border px-2 py-2 text-xs font-bold transition ${
                           active
-                            ? 'border-[#18181B] bg-[#18181B] text-white'
-                            : 'border-[#D6D3D1] bg-white text-[#18181B] hover:bg-stone-100'
+                            ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                            : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC] hover:bg-white/[0.07]'
                         }`}
                       >
                         {opt.label}
@@ -565,10 +565,10 @@ export function SceneStoryboardPanel({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#18181B]">
+                  <span className="text-xs font-semibold text-[#F8FAFC]">
                     Warna Aksen Visual
                   </span>
-                  <span className="font-mono text-[11px] text-[#57534E]">
+                  <span className="font-mono text-[11px] text-[#A1A9BC]">
                     {accentColor.toUpperCase()}
                   </span>
                 </div>
@@ -583,21 +583,21 @@ export function SceneStoryboardPanel({
                         aria-label={`Aksen ${preset.label}`}
                         aria-pressed={active}
                         onClick={() => setAccentColor(preset.hex)}
-                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-[#1A1E29] ${
                           active
-                            ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
-                            : 'border-black/10 hover:border-black/25'
+                            ? 'border-[#F8FAFC] ring-2 ring-white/25'
+                            : 'border-white/12 hover:border-black/25'
                         }`}
                       >
                         <span
                           aria-hidden="true"
                           style={{ backgroundColor: preset.hex }}
-                          className="h-6 w-6 rounded-full border border-black/15 shadow-xs"
+                          className="h-6 w-6 rounded-full border border-white/15 shadow-xs"
                         />
                       </button>
                     );
                   })}
-                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-2.5 text-[11px] font-semibold text-[#F8FAFC]">
                     <input
                       type="color"
                       aria-label="Pilih Warna Aksen Kustom"
@@ -612,10 +612,10 @@ export function SceneStoryboardPanel({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#18181B]">
+                  <span className="text-xs font-semibold text-[#F8FAFC]">
                     Warna Teks Subtitle
                   </span>
-                  <span className="font-mono text-[11px] text-[#57534E]">
+                  <span className="font-mono text-[11px] text-[#A1A9BC]">
                     {subtitleColor.toUpperCase()}
                   </span>
                 </div>
@@ -630,21 +630,21 @@ export function SceneStoryboardPanel({
                         aria-label={`Subtitle ${preset.label}`}
                         aria-pressed={active}
                         onClick={() => setSubtitleColor(preset.hex)}
-                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-white ${
+                        className={`pressable inline-flex h-11 w-11 items-center justify-center rounded-xl border bg-[#1A1E29] ${
                           active
-                            ? 'border-[#18181B] ring-2 ring-[#18181B]/20'
-                            : 'border-black/10 hover:border-black/25'
+                            ? 'border-[#F8FAFC] ring-2 ring-white/25'
+                            : 'border-white/12 hover:border-black/25'
                         }`}
                       >
                         <span
                           aria-hidden="true"
                           style={{ backgroundColor: preset.hex }}
-                          className="h-6 w-6 rounded-full border border-black/20 shadow-xs"
+                          className="h-6 w-6 rounded-full border border-white/20 shadow-xs"
                         />
                       </button>
                     );
                   })}
-                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[#D4D4D8] bg-white px-2.5 text-[11px] font-semibold text-[#18181B]">
+                  <label className="pressable inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-2.5 text-[11px] font-semibold text-[#F8FAFC]">
                     <input
                       type="color"
                       aria-label="Pilih Warna Subtitle Kustom"
@@ -660,7 +660,7 @@ export function SceneStoryboardPanel({
 
             <div
               aria-label="Pratinjau Gaya Teks Video"
-              className="rounded-xl border border-zinc-800 bg-[#141417] p-3 text-white"
+              className="rounded-xl border border-white/15 bg-[#141417] p-3 text-white"
             >
               <div className="flex items-center justify-between gap-2">
                 <span
@@ -669,7 +669,7 @@ export function SceneStoryboardPanel({
                 >
                   PRATINJAU GAYA
                 </span>
-                <span className="font-mono text-[10px] text-zinc-400">
+                <span className="font-mono text-[10px] text-[#A1A9BC]">
                   {VIDEO_FONT_OPTIONS.find((f) => f.value === fontPreset)?.label} ·{' '}
                   {VIDEO_TEXT_SIZE_OPTIONS.find((s) => s.value === textSize)?.label}
                 </span>
@@ -717,14 +717,14 @@ export function SceneStoryboardPanel({
           </div>
 
           {!canStartRender ? (
-            <p className="text-xs text-[#475569]">
+            <p className="text-xs text-[#A1A9BC]">
               Visual sedang disiapkan. Tombol render aktif setelah adegan siap diperiksa.
             </p>
           ) : null}
 
-          <div className="space-y-1.5 rounded-[16px] border border-black/[0.06] bg-[#F4F6FA] p-3">
+          <div className="space-y-1.5 rounded-[16px] border border-white/[0.07] bg-[#0E1117] p-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-[#111827]">
+              <span className="text-xs font-bold text-[#F8FAFC]">
                 Kualitas Suara &amp; AI Render
               </span>
               {onOpenBilling ? (
@@ -744,14 +744,14 @@ export function SceneStoryboardPanel({
                 onClick={() => setQualityTier('standard')}
                 className={`pressable min-h-[42px] rounded-xl border px-3 py-1.5 text-left text-xs font-semibold ${
                   qualityTier === 'standard'
-                    ? 'border-[#111827] bg-[#111827] text-white'
-                    : 'border-slate-300 bg-white text-[#111827]'
+                    ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                    : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC]'
                 }`}
               >
                 <span className="block">Standar Gratis</span>
                 <span
                   className={`block text-[11px] font-normal ${
-                    qualityTier === 'standard' ? 'text-zinc-300' : 'text-[#475569]'
+                    qualityTier === 'standard' ? 'text-zinc-300' : 'text-[#A1A9BC]'
                   }`}
                 >
                   Rp0 · Edge TTS
@@ -764,13 +764,13 @@ export function SceneStoryboardPanel({
                 className={`pressable min-h-[42px] rounded-xl border px-3 py-1.5 text-left text-xs font-semibold ${
                   qualityTier === 'premium'
                     ? 'border-[#E11D48] bg-[#E11D48] text-white'
-                    : 'border-slate-300 bg-white text-[#111827]'
+                    : 'border-white/15 bg-[#1A1E29] text-[#F8FAFC]'
                 }`}
               >
                 <span className="block">AI Premium</span>
                 <span
                   className={`block text-[11px] font-normal ${
-                    qualityTier === 'premium' ? 'text-rose-100' : 'text-[#475569]'
+                    qualityTier === 'premium' ? 'text-rose-100' : 'text-[#A1A9BC]'
                   }`}
                 >
                   1 Kredit / BYO Key

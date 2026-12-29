@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <title>Creator Studio symbol (monochrome)</title>
+  <path
+    fill="#111114"
+    d="M34 56 A32 32 0 0 1 66 24 H196 C214 24 225 36 218 52 C192 110 132 152 60 158 C44 159 34 148 34 134 V56 Z"
+  />
+  <path
+    fill="#111114"
+    d="M112 232 H190 A32 32 0 0 0 222 200 V122 C222 106 203 98 192 109 L101 200 C90 211 98 232 112 232 Z"
+  />
+</svg>

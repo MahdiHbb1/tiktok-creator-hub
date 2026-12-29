@@ -12,19 +12,24 @@ const baseProps: IconProps = {
   'aria-hidden': true,
 };
 
-/** Architectural Aperture Frame C + crimson play facet matching PWA icon.svg. */
+/** Sculpted Reel V2 mark matching PWA icon.svg on Studio Obsidian Dark. */
 export function BrandMark({ className = 'h-9 w-9' }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[24%] bg-[#111114] shadow-[0_2px_6px_rgba(15,23,42,0.22),inset_0_1px_0_rgba(255,255,255,0.14)] ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[24%] border border-white/[0.14] bg-[#0B0D12] shadow-[0_2px_8px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] ${className}`}
     >
       <svg viewBox="0 0 256 256" className="h-full w-full" fill="none">
-        <path
-          d="M52 80C52 64.536 64.536 52 80 52H154L132 90H90V166H132L154 204H80C64.536 204 52 191.464 52 176V80Z"
-          fill="#FFFFFF"
-        />
-        <path d="M144 94L203 128L144 162V94Z" fill="#E11D48" />
+        <g transform="translate(38.4, 38.4) scale(0.70)">
+          <path
+            fill="#F8FAFC"
+            d="M34 56 A32 32 0 0 1 66 24 H196 C214 24 225 36 218 52 C192 110 132 152 60 158 C44 159 34 148 34 134 V56 Z"
+          />
+          <path
+            fill="#E11D48"
+            d="M112 232 H190 A32 32 0 0 0 222 200 V122 C222 106 203 98 192 109 L101 200 C90 211 98 232 112 232 Z"
+          />
+        </g>
       </svg>
     </span>
   );

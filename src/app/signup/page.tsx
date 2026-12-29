@@ -212,6 +212,19 @@ export default function SignupPage() {
           Masuk di sini
         </Link>
       </p>
+      <p className="text-center text-xs text-[#94A3B8]">
+        <Link href="/legal/privacy" className="hover:text-[#F8FAFC]">
+          Privasi
+        </Link>
+        {' · '}
+        <Link href="/legal/terms" className="hover:text-[#F8FAFC]">
+          Syarat
+        </Link>
+        {' · '}
+        <Link href="/legal/refund" className="hover:text-[#F8FAFC]">
+          Refund
+        </Link>
+      </p>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckIcon, ChevronRightIcon, CopyIcon } from '@/components/Icons';
 import { PaymentModal } from '@/components/billing/PaymentModal';
+import { SocialConnectionsCard } from '@/components/social/SocialConnectionsCard';
 import {
   getCachedJson,
   invalidateClientCache,
@@ -919,6 +920,9 @@ export default function SettingsPage() {
         </button>
       </form>
 
+      {/* 1B. Koneksi Platform Sosial (1-Klik: TikTok, IG, FB, Threads, X) */}
+      <SocialConnectionsCard isAdminAssist={isAdminAssist} />
+
       {/* 2. Integrasi Telegram */}
       <section className="surface-card space-y-3.5 rounded-[24px] p-5">
         <div className="flex items-center justify-between gap-2">
@@ -1716,7 +1720,7 @@ export default function SettingsPage() {
       ) : null}
 
       {/* 7. Keluar Akun */}
-      <section className="pb-2">
+      <section className="space-y-4 pb-2">
         <button
           type="button"
           onClick={handleLogout}
@@ -1725,6 +1729,27 @@ export default function SettingsPage() {
         >
           {loggingOut ? 'Keluar...' : 'Keluar dari Akun'}
         </button>
+
+        <nav
+          aria-label="Kebijakan layanan"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[#94A3B8]"
+        >
+          <Link href="/legal/privacy" className="hover:text-[#F8FAFC]">
+            Privasi
+          </Link>
+          <span>·</span>
+          <Link href="/legal/terms" className="hover:text-[#F8FAFC]">
+            Syarat
+          </Link>
+          <span>·</span>
+          <Link href="/legal/refund" className="hover:text-[#F8FAFC]">
+            Refund
+          </Link>
+          <span>·</span>
+          <Link href="/legal/data-deletion" className="hover:text-[#F8FAFC]">
+            Hapus Data
+          </Link>
+        </nav>
       </section>
     </div>
   );

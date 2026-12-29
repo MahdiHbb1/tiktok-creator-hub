@@ -166,6 +166,19 @@ export default function LoginPage() {
         <p className="text-xs leading-relaxed text-[#A1A9BC]">
           Sudah menghubungkan Telegram? Anda dapat masuk langsung lewat tautan cepat dari bot Telegram.
         </p>
+        <p className="text-xs text-[#94A3B8]">
+          <Link href="/legal/privacy" className="hover:text-[#F8FAFC]">
+            Privasi
+          </Link>
+          {' · '}
+          <Link href="/legal/terms" className="hover:text-[#F8FAFC]">
+            Syarat
+          </Link>
+          {' · '}
+          <Link href="/legal/refund" className="hover:text-[#F8FAFC]">
+            Refund
+          </Link>
+        </p>
       </div>
     </div>
   );

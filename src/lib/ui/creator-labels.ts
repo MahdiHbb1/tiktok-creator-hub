@@ -853,3 +853,42 @@ export async function uploadJobEphemeralInput(params: {
     },
   );
 }
+
+// Fase B: 5-Platform Social OAuth & Multi-Platform Auto-Publish DTOs
+export type SocialPlatformValue =
+  | 'tiktok'
+  | 'instagram'
+  | 'facebook'
+  | 'threads'
+  | 'x';
+
+export interface SocialConnectionItemDto {
+  platform: SocialPlatformValue;
+  label: string;
+  shortLabel: string;
+  description: string;
+  connected: boolean;
+  configured: boolean;
+  username: string | null;
+  displayName: string | null;
+  pageId: string | null;
+  tokenExpiresAt: string | null;
+  supportsVideo: boolean;
+  supportsCarousel: boolean;
+  envHint: string;
+  updatedAt: string | null;
+}
+
+export interface JobDistributionDto {
+  id: string;
+  job_id: string;
+  platform: SocialPlatformValue;
+  media_kind: 'video' | 'carousel';
+  status: 'pending' | 'publishing' | 'published' | 'failed';
+  external_post_id: string | null;
+  external_post_url: string | null;
+  caption_used: string | null;
+  error_message: string | null;
+  published_at: string | null;
+  updated_at: string;
+}

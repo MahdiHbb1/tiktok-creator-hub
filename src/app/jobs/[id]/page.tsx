@@ -25,6 +25,7 @@ import {
 } from '@/components/jobs/VideoPreviewAndSubtitleEditor';
 import { PaymentModal } from '@/components/billing/PaymentModal';
 import { CarouselPreviewPanel } from '@/components/jobs/CarouselPreviewPanel';
+import { MultiPlatformPublishPanel } from '@/components/jobs/MultiPlatformPublishPanel';
 import { isCarouselJob } from '@/lib/media/carousel-slide';
 import {
   apiFetch,
@@ -930,6 +931,17 @@ export default function JobStudioPage() {
           publishing={publishing}
           savingStyleSample={savingStyleSample}
           styleSaved={styleSaved}
+        />
+      ) : null}
+
+      {job.status === 'awaiting_video_approval' ||
+      job.status === 'scheduled' ||
+      job.status === 'published' ? (
+        <MultiPlatformPublishPanel
+          jobId={job.id}
+          caption={cleanCaptionForScriptOnly || job.caption_text || ''}
+          mediaKind={isCarouselJob(job.sound_note) ? 'carousel' : 'video'}
+          isAdminAssist={isAdminAssist}
         />
       ) : null}
 

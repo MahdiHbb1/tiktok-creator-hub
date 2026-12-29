@@ -35,7 +35,7 @@ export const BYOK_PROVIDER_CATALOG: readonly ByokProviderCatalogItem[] = [
     defaultModel: 'gemini-3.5-flash-lite',
     placeholder: 'AIzaSy...',
     setupHint:
-      'Gunakan Gemini API Key dari Google AI Studio (aistudio.google.com/apikey), berbeda dari langganan chat Gemini Pro web.',
+      'Gunakan Gemini API Key dari Google AI Studio (aistudio.google.com/api-keys). Gratis tersedia: gemini-3.5-flash-lite (500 RPD default), gemini-4-hydrogen, atau gemini-3.8-flash.',
   },
   {
     provider: 'elevenlabs',

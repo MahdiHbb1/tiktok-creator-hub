@@ -38,6 +38,10 @@ const envSchema = z.object({
   CLOUDFLARE_API_TOKEN: optionalNonEmptyString,
   GITHUB_TOKEN: optionalNonEmptyString,
   GITHUB_REPO: optionalNonEmptyString,
+  // Free HD Stock B-Roll Video & Expressive Gemini TTS
+  GEMINI_TTS_MODEL: optionalNonEmptyString,
+  PEXELS_API_KEY: optionalNonEmptyString,
+  PIXABAY_API_KEY: optionalNonEmptyString,
   // Fase 2: Midtrans Billing, QRIS Pribadi & Optional Paid AI Providers
   MIDTRANS_SERVER_KEY: optionalNonEmptyString,
   MIDTRANS_CLIENT_KEY: optionalNonEmptyString,

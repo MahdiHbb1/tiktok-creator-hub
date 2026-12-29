@@ -137,25 +137,34 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Navigasi utama"
-      className="glass-dock fixed bottom-3 left-1/2 z-40 w-[calc(100%-24px)] max-w-[452px] -translate-x-1/2 rounded-[26px] pb-[env(safe-area-inset-bottom,0px)]"
+      className="glass-dock fixed bottom-3 left-1/2 z-40 w-[calc(100%-24px)] max-w-[452px] -translate-x-1/2 rounded-[9999px] pb-[env(safe-area-inset-bottom,0px)]"
     >
       <ul className="grid grid-cols-4 gap-1 px-2 py-2">
         {NAV_ITEMS.map((item) => {
           const active = item.isActive(pathname ?? '/');
+          const isCreate = item.href === '/jobs/new';
           return (
             <li key={item.href}>
               <Link
                 href={item.href}
                 prefetch={true}
                 aria-current={active ? 'page' : undefined}
-                className={`pressable relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 rounded-[18px] px-2 py-1 text-[11px] ${
+                className={`pressable relative flex min-h-[50px] flex-col items-center justify-center gap-0.5 rounded-[9999px] px-2 py-1 text-[11px] ${
                   active
-                    ? 'bg-[#18181B] font-semibold text-white shadow-[0_6px_16px_-8px_rgba(15,23,42,0.55)]'
-                    : 'font-medium text-[#52525B] hover:bg-black/[0.04] hover:text-[#18181B]'
+                    ? isCreate
+                      ? 'bg-[#E11D48] font-semibold text-white shadow-[0_8px_22px_-8px_rgba(225,29,72,0.85)]'
+                      : 'bg-white/[0.12] font-semibold text-[#F8FAFC]'
+                    : 'font-medium text-[#A1A9BC] hover:bg-white/[0.06] hover:text-[#F8FAFC]'
                 }`}
               >
                 <span
-                  className={active ? 'text-rose-400' : 'text-current'}
+                  className={
+                    active
+                      ? isCreate
+                        ? 'text-white'
+                        : 'text-rose-400'
+                      : 'text-current'
+                  }
                   aria-hidden="true"
                 >
                   {item.icon(active)}

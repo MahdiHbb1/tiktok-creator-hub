@@ -16,11 +16,12 @@ export const metadata: Metadata = {
   applicationName: 'TikTok Creator Hub',
   appleWebApp: {
     capable: true,
-    statusBarStyle: 'default',
+    statusBarStyle: 'black-translucent',
     title: 'Creator Hub',
   },
   icons: {
     icon: [
+      { url: '/favicon.ico', sizes: 'any' },
       { url: '/icons/icon.svg', type: 'image/svg+xml' },
       { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
     ],
@@ -33,13 +34,13 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
-  themeColor: '#F4F6FA',
+  themeColor: '#0B0D12',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="id">
-      <body className="min-h-dvh bg-[#E8ECF2] text-[#18181B]">
+      <body className="min-h-dvh bg-[#07080B] text-[#F8FAFC]">
         <AppShell>{children}</AppShell>
       </body>
     </html>

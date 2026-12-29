@@ -407,62 +407,62 @@ export const JOB_STATUS_META: Record<
 > = {
   idea_received: {
     label: 'Ide Diterima',
-    badgeClass: 'bg-stone-100 text-stone-700 border-stone-200',
+    badgeClass: 'bg-white/[0.07] text-[#CBD5E1] border-white/12',
     group: 'processing',
   },
   awaiting_script_approval: {
     label: 'Perlu Cek Naskah',
-    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/30',
     group: 'action',
   },
   script_ready: {
-    label: 'Naskah Siap',
-    badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
+    label: 'Siap Dipakai',
+    badgeClass: 'bg-sky-500/15 text-sky-200 border-sky-400/30',
     group: 'ready',
   },
   awaiting_footage: {
     label: 'Perlu Unggah Rekaman',
-    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/30',
     group: 'action',
   },
   generating_visuals: {
-    label: 'Membuat Gambar',
-    badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
+    label: 'Membuat Visual',
+    badgeClass: 'bg-sky-500/15 text-sky-200 border-sky-400/30',
     group: 'processing',
   },
   awaiting_visual_approval: {
-    label: 'Perlu Cek Gambar',
-    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    label: 'Perlu Cek Visual',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/30',
     group: 'action',
   },
   rendering_video: {
     label: 'Merender Video',
-    badgeClass: 'bg-sky-50 text-sky-900 border-sky-200',
+    badgeClass: 'bg-sky-500/15 text-sky-200 border-sky-400/30',
     group: 'processing',
   },
   awaiting_video_approval: {
     label: 'Perlu Cek Video',
-    badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
+    badgeClass: 'bg-amber-500/15 text-amber-200 border-amber-400/30',
     group: 'action',
   },
   scheduled: {
     label: 'Terjadwal',
-    badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+    badgeClass: 'bg-emerald-500/15 text-emerald-200 border-emerald-400/30',
     group: 'ready',
   },
   published: {
     label: 'Sudah Terbit',
-    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
     group: 'done',
   },
   archived: {
     label: 'Diarsipkan',
-    badgeClass: 'bg-stone-100 text-stone-600 border-stone-200',
+    badgeClass: 'bg-white/[0.06] text-[#A1A9BC] border-white/10',
     group: 'done',
   },
   failed: {
     label: 'Perlu Diulang',
-    badgeClass: 'bg-rose-50 text-rose-900 border-rose-200',
+    badgeClass: 'bg-rose-500/15 text-rose-200 border-rose-400/35',
     group: 'action',
   },
 };

@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { BrandMark, ChevronRightIcon, PlusIcon } from '@/components/Icons';
 import { PaymentModal } from '@/components/billing/PaymentModal';
+import { isCarouselJob } from '@/lib/media/carousel-slide';
 import {
   getCachedJson,
+  invalidateClientCache,
   setCachedJson,
 } from '@/lib/ui/client-cache';
 import {
@@ -24,6 +26,7 @@ import {
 } from '@/lib/ui/creator-labels';
 
 type FilterTab = 'all' | 'action' | 'processing' | 'done';
+type ExpressFormat = 'video_9_16' | 'photo_carousel';
 
 export default function HomeDashboardPage() {
   const router = useRouter();
@@ -51,12 +54,19 @@ export default function HomeDashboardPage() {
   );
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
 
+  // Prompt-First Express Composer state
+  const [expressFormat, setExpressFormat] =
+    useState<ExpressFormat>('video_9_16');
+  const [expressPrompt, setExpressPrompt] = useState('');
+  const [autoRender, setAutoRender] = useState(true);
+  const [creatingExpress, setCreatingExpress] = useState(false);
+
   const loadBillingSoft = useCallback(async () => {
     try {
       const billingRes = await apiFetch<BillingStatusDto>('/api/billing/status');
       setBillingStatus(billingRes);
     } catch {
-      // Soft fail so studio dashboard keeps working even if billing endpoints are unavailable.
+      // Soft fail so studio dashboard stays responsive.
     }
   }, []);
 
@@ -102,6 +112,43 @@ export default function HomeDashboardPage() {
     };
   }, [loadDashboard]);
 
+  const handleExpressSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (creatingExpress) return;
+    const cleanPrompt = expressPrompt.trim();
+    if (cleanPrompt.length < 3) {
+      setErrorMsg('Tulis ide konten atau produk minimal 3 karakter dulu.');
+      return;
+    }
+
+    setCreatingExpress(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiFetch<{ job: { id: string } }>('/api/jobs/express', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          format: expressFormat,
+          autoRender: expressFormat === 'video_9_16' ? autoRender : false,
+        }),
+      });
+      invalidateClientCache('/api/jobs?limit=25');
+      router.push(`/jobs/${res.job.id}`);
+    } catch (err) {
+      if (err instanceof ApiUnauthorizedError) {
+        router.replace('/login');
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat konten otomatis. Coba lagi.',
+      );
+      setCreatingExpress(false);
+    }
+  };
+
   const filteredJobs = useMemo(() => {
     if (filter === 'all') return jobs;
     return jobs.filter((job) => {
@@ -115,124 +162,162 @@ export default function HomeDashboardPage() {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="glass-hero h-36 animate-pulse rounded-[26px]" />
-        <div className="h-12 animate-pulse rounded-[16px] bg-black/[0.06]" />
-        <div className="h-44 animate-pulse rounded-[22px] bg-white/80" />
+        <div className="glass-hero h-16 animate-pulse rounded-[22px]" />
+        <div className="surface-card h-56 animate-pulse rounded-[26px]" />
+        <div className="surface-card h-24 animate-pulse rounded-[20px]" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <header className="glass-hero space-y-4 rounded-[26px] p-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <BrandMark className="h-10 w-10" />
-            <div className="min-w-0">
-              <h1 className="truncate text-2xl font-bold tracking-tight text-[#111827]">
-                Halo, {profile?.display_name || 'Kreator'}
-              </h1>
-            </div>
+    <div className="space-y-5">
+      {/* Compact Obsidian Header */}
+      <header className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <BrandMark className="h-9 w-9 shrink-0" />
+          <div className="min-w-0">
+            <h1 className="truncate text-lg font-bold tracking-tight text-[#F8FAFC]">
+              {profile?.display_name
+                ? `Halo, ${profile.display_name}`
+                : 'Creator Studio'}
+            </h1>
+            <p className="text-xs text-[#A1A9BC]">
+              {jobs.length} proyek tersimpan
+            </p>
           </div>
-          <span className="tabular-nums shrink-0 rounded-full border border-black/[0.08] bg-white/90 px-3 py-1 text-xs font-semibold text-[#111827]">
-            {jobs.length} proyek
-          </span>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-              profile?.telegram_linked
-                ? 'border-emerald-200 bg-emerald-50/90 text-emerald-900'
-                : 'border-black/[0.08] bg-white/80 text-[#475569]'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                profile?.telegram_linked ? 'bg-emerald-600' : 'bg-slate-400'
-              }`}
-            />
-            {profile?.telegram_linked
-              ? 'Telegram Terhubung'
-              : 'Telegram Belum Terhubung'}
-          </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-              profile?.buffer_connected
-                ? 'border-emerald-200 bg-emerald-50/90 text-emerald-900'
-                : 'border-black/[0.08] bg-white/80 text-[#475569]'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`h-1.5 w-1.5 rounded-full ${
-                profile?.buffer_connected ? 'bg-emerald-600' : 'bg-slate-400'
-              }`}
-            />
-            {profile?.buffer_connected
-              ? 'Buffer Aktif'
-              : 'Mode Notifikasi Mandiri'}
-          </span>
-        </div>
-
-        <Link
-          href="/jobs/new"
-          prefetch={true}
-          className="pressable cta-primary flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[16px] px-4 py-3 text-sm font-bold text-white"
+        <button
+          type="button"
+          onClick={() => setPaymentModalOpen(true)}
+          className="pressable inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-full border border-white/12 bg-[#13161E] px-3.5 text-xs font-semibold text-[#F8FAFC] hover:border-white/25"
         >
-          <PlusIcon className="h-4 w-4" />
-          <span>Buat Video Baru</span>
-        </Link>
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 rounded-full ${
+              billingStatus?.wallet.isProActive
+                ? 'bg-emerald-400'
+                : 'bg-[#E11D48]'
+            }`}
+          />
+          <span className="tabular-nums">
+            {billingStatus?.wallet.isProActive
+              ? `Pro · ${billingStatus.wallet.totalCreditsRemaining}`
+              : `${billingStatus?.wallet.totalCreditsRemaining ?? 0} Kredit`}
+          </span>
+        </button>
       </header>
+
+      {/* Hero Prompt-First Express Composer (Glass accent 1 of 2) */}
+      <section
+        aria-label="Buat konten cepat"
+        className="glass-hero space-y-3.5 rounded-[26px] p-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Pilih format output"
+            className="inline-flex rounded-full border border-white/10 bg-[#0B0D12] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={expressFormat === 'video_9_16'}
+              onClick={() => setExpressFormat('video_9_16')}
+              className={`pressable min-h-[34px] rounded-full px-3.5 text-xs font-semibold ${
+                expressFormat === 'video_9_16'
+                  ? 'bg-[#F8FAFC] text-[#0B0D12]'
+                  : 'text-[#A1A9BC] hover:text-[#F8FAFC]'
+              }`}
+            >
+              Video 9:16
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={expressFormat === 'photo_carousel'}
+              onClick={() => setExpressFormat('photo_carousel')}
+              className={`pressable min-h-[34px] rounded-full px-3.5 text-xs font-semibold ${
+                expressFormat === 'photo_carousel'
+                  ? 'bg-[#F8FAFC] text-[#0B0D12]'
+                  : 'text-[#A1A9BC] hover:text-[#F8FAFC]'
+              }`}
+            >
+              Foto Carousel
+            </button>
+          </div>
+
+          <Link
+            href="/jobs/new"
+            prefetch={true}
+            className="pressable inline-flex min-h-[36px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-[#A1A9BC] hover:text-[#F8FAFC]"
+          >
+            <span>Detail</span>
+            <ChevronRightIcon className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        <form onSubmit={handleExpressSubmit} className="space-y-3">
+          <label htmlFor="express-prompt-input" className="sr-only">
+            Ide konten atau produk
+          </label>
+          <textarea
+            id="express-prompt-input"
+            rows={3}
+            maxLength={4000}
+            value={expressPrompt}
+            onChange={(e) => setExpressPrompt(e.target.value)}
+            placeholder={
+              expressFormat === 'photo_carousel'
+                ? 'Contoh: 5 cara hemat listrik AC di rumah untuk anak kos...'
+                : 'Mau buat video apa? Contoh: Review singkat botol minum tahan dingin 24 jam, gaya santai...'
+            }
+            className="studio-input resize-none rounded-[18px] text-sm"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {expressFormat === 'video_9_16' ? (
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#A1A9BC]">
+                <input
+                  type="checkbox"
+                  checked={autoRender}
+                  onChange={(e) => setAutoRender(e.target.checked)}
+                  className="h-4 w-4 accent-[#E11D48]"
+                />
+                <span>Langsung render otomatis</span>
+              </label>
+            ) : (
+              <span className="text-xs text-[#A1A9BC]">
+                4–5 slide 4:5 siap unduh (IG, Threads, FB, TikTok)
+              </span>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={creatingExpress}
+            className="pressable cta-primary flex min-h-[50px] w-full items-center justify-center gap-2 rounded-[16px] px-4 py-3 text-sm font-bold text-white disabled:opacity-60"
+          >
+            <PlusIcon className="h-4 w-4" />
+            <span>
+              {creatingExpress
+                ? 'Menyusun Konten...'
+                : expressFormat === 'photo_carousel'
+                  ? 'Buat Carousel Sekarang'
+                  : 'Buat & Render Otomatis'}
+            </span>
+          </button>
+        </form>
+      </section>
 
       {errorMsg ? (
         <div
           role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+          className="rounded-2xl border border-rose-500/35 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-200"
         >
           {errorMsg}
         </div>
       ) : null}
-
-      <section className="surface-card flex items-center justify-between gap-3 rounded-[22px] p-4">
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-[#111827]">
-              Paket &amp; Kredit AI
-            </h2>
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                billingStatus?.wallet.isProActive
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                  : 'border-black/[0.08] bg-[#F4F6FA] text-[#475569]'
-              }`}
-            >
-              {billingStatus?.wallet.isProActive ? 'Pro Bulanan' : 'Gratis (Rp0)'}
-            </span>
-          </div>
-          <p className="tabular-nums text-xs text-[#475569]">
-            Saldo kredit video AI:{' '}
-            <strong className="text-[#111827]">
-              {billingStatus?.wallet.totalCreditsRemaining ?? 0} kredit
-            </strong>
-            {' · '}Atau pakai{' '}
-            <Link
-              href="/settings#byok"
-              className="font-semibold text-[#111827] underline underline-offset-2"
-            >
-              BYO API Key
-            </Link>
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setPaymentModalOpen(true)}
-          className="pressable shrink-0 rounded-xl bg-[#111827] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-zinc-800"
-        >
-          Upgrade / Beli Kredit
-        </button>
-      </section>
 
       <PaymentModal
         open={paymentModalOpen}
@@ -244,31 +329,69 @@ export default function HomeDashboardPage() {
       />
 
       {profile && !profile.onboarding_completed ? (
-        <section className="space-y-2.5 rounded-[22px] border border-amber-300/90 bg-amber-50/90 p-4">
-          <h2 className="text-sm font-bold text-amber-950">
-            Lengkapi Profil Gaya Konten Anda
+        <section className="surface-card space-y-2.5 rounded-[22px] border border-amber-400/25 p-4">
+          <h2 className="text-sm font-bold text-amber-200">
+            Lengkapi Gaya Konten Anda
           </h2>
-          <p className="text-xs leading-relaxed text-amber-900">
-            Ceritakan topik dan gaya bicara Anda agar setiap draf naskah terasa pas dengan karakter akun Anda.
+          <p className="text-xs leading-relaxed text-[#A1A9BC]">
+            Atur topik dan gaya bicara agar naskah buatan AI terasa pas dengan karakter akun Anda.
           </p>
           <Link
             href="/onboarding"
-            className="pressable inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#18181B] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
+            className="pressable inline-flex min-h-[42px] items-center justify-center rounded-xl bg-white/[0.1] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-white/[0.16]"
           >
             Mulai Panduan 3 Langkah
           </Link>
         </section>
       ) : null}
 
+      {/* Quick Connection Status Strip */}
+      <div className="flex flex-wrap gap-2">
+        <Link
+          href="/settings"
+          className={`pressable inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${
+            profile?.telegram_linked
+              ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+              : 'border-white/10 bg-[#13161E] text-[#A1A9BC] hover:text-[#F8FAFC]'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 rounded-full ${
+              profile?.telegram_linked ? 'bg-emerald-400' : 'bg-slate-500'
+            }`}
+          />
+          {profile?.telegram_linked
+            ? 'Telegram Terhubung'
+            : 'Hubungkan Telegram'}
+        </Link>
+        <Link
+          href="/settings"
+          className={`pressable inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium ${
+            profile?.buffer_connected
+              ? 'border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
+              : 'border-white/10 bg-[#13161E] text-[#A1A9BC] hover:text-[#F8FAFC]'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`h-1.5 w-1.5 rounded-full ${
+              profile?.buffer_connected ? 'bg-emerald-400' : 'bg-slate-500'
+            }`}
+          />
+          {profile?.buffer_connected ? 'Buffer Aktif' : 'Koneksi Sosmed'}
+        </Link>
+      </div>
+
       {trends.length > 0 ? (
-        <section className="surface-card space-y-2.5 rounded-[24px] p-4">
+        <section className="surface-card space-y-2.5 rounded-[22px] p-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#111827]">
+            <h2 className="text-sm font-bold text-[#F8FAFC]">
               Catatan Tren Aktif
             </h2>
             <Link
               href="/settings#trends"
-              className="pressable inline-flex min-h-[44px] items-center rounded-lg px-2 text-xs font-semibold text-[#475569] hover:text-[#111827]"
+              className="pressable inline-flex min-h-[36px] items-center rounded-lg px-2 text-xs font-semibold text-[#A1A9BC] hover:text-[#F8FAFC]"
             >
               Kelola
             </Link>
@@ -277,7 +400,7 @@ export default function HomeDashboardPage() {
             {trends.slice(0, 2).map((t) => (
               <li
                 key={t.id}
-                className="rounded-[14px] border border-black/[0.06] bg-[#F4F6FA] px-3 py-2 text-xs text-[#111827]"
+                className="rounded-[14px] border border-white/[0.06] bg-[#0E1117] px-3 py-2 text-xs text-[#CBD5E1]"
               >
                 <p className="line-clamp-2 leading-relaxed">{t.note_text}</p>
               </li>
@@ -286,90 +409,94 @@ export default function HomeDashboardPage() {
         </section>
       ) : null}
 
+      {/* Productions List */}
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2 px-0.5">
-          <h2 className="text-base font-bold text-[#111827]">
-            Daftar Produksi Video
+          <h2 className="text-base font-bold text-[#F8FAFC]">
+            Produksi Terbaru
           </h2>
-          <span className="tabular-nums text-xs font-medium text-[#475569]">
-            {filteredJobs.length} ditampilkan
+          <span className="tabular-nums text-xs font-medium text-[#A1A9BC]">
+            {filteredJobs.length} item
           </span>
         </div>
 
-        <div className="flex gap-1 overflow-x-auto overscroll-x-contain rounded-[16px] bg-black/[0.045] p-1">
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
           {(
             [
-              { key: 'all', label: 'Semua' },
-              { key: 'action', label: 'Perlu Tindakan' },
-              { key: 'processing', label: 'Diproses' },
-              { key: 'done', label: 'Siap / Selesai' },
+              { id: 'all', label: 'Semua' },
+              { id: 'action', label: 'Perlu Aksi' },
+              { id: 'processing', label: 'Diproses' },
+              { id: 'done', label: 'Siap / Selesai' },
             ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setFilter(tab.key)}
-              className={`pressable min-h-[44px] shrink-0 rounded-[12px] px-3 py-2 text-xs font-semibold ${
-                filter === tab.key
-                  ? 'bg-white text-[#111827] shadow-[0_1px_4px_rgba(15,23,42,0.12)]'
-                  : 'text-[#475569] hover:text-[#111827]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ).map((tab) => {
+            const active = filter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(tab.id)}
+                className={`pressable min-h-[40px] shrink-0 rounded-full border px-3.5 text-xs font-semibold ${
+                  active
+                    ? 'border-[#F8FAFC] bg-[#F8FAFC] text-[#0B0D12]'
+                    : 'border-white/10 bg-[#13161E] text-[#A1A9BC] hover:text-[#F8FAFC]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         {filteredJobs.length === 0 ? (
-          <div className="surface-card space-y-3 rounded-[24px] p-6 text-center">
-            <p className="text-sm font-semibold text-[#111827]">
-              Belum ada proyek video di kategori ini
+          <div className="surface-card space-y-2 rounded-[22px] p-6 text-center">
+            <p className="text-sm font-semibold text-[#F8FAFC]">
+              Belum ada konten di daftar ini
             </p>
-            <p className="text-xs leading-relaxed text-[#475569]">
-              Kirim ide lewat tombol Buat Video Baru atau chat ke bot Telegram Anda.
+            <p className="text-xs leading-relaxed text-[#A1A9BC]">
+              Tulis ide singkat di kotak atas untuk langsung membuat Video 9:16 atau Foto Carousel.
             </p>
-            <Link
-              href="/jobs/new"
-              className="pressable inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#111827] px-4 py-2 text-xs font-semibold text-white hover:bg-zinc-800"
-            >
-              Buat Ide Pertama
-            </Link>
           </div>
         ) : (
           <ul className="space-y-2.5">
             {filteredJobs.map((job) => {
               const statusMeta = JOB_STATUS_META[job.status];
+              const isCarousel = isCarouselJob(
+                (job as ContentJobDto & { sound_note?: string | null }).sound_note,
+              );
               const displayTitle =
                 job.title?.trim() ||
                 job.hook_text?.trim() ||
                 job.input_text?.trim() ||
-                'Draf Konten Baru';
+                'Proyek Konten';
               return (
                 <li key={job.id}>
                   <Link
                     href={`/jobs/${job.id}`}
-                    className="pressable surface-card group block rounded-[24px] p-4 hover:shadow-[0_0_0_1px_rgba(15,23,42,0.11),0_12px_28px_-16px_rgba(15,23,42,0.18)]"
+                    prefetch={true}
+                    className="pressable surface-card flex items-center justify-between gap-3 rounded-[20px] p-4 hover:bg-[#171B25]"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span
-                        className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-xs font-semibold ${statusMeta.badgeClass}`}
-                      >
-                        {statusMeta.label}
-                      </span>
-                      <span className="tabular-nums text-xs text-[#475569]">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${statusMeta.badgeClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                        <span className="rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[11px] font-medium text-[#A1A9BC]">
+                          {isCarousel ? 'Carousel' : getModeLabel(job.mode)}
+                        </span>
+                      </div>
+                      <p className="truncate text-sm font-semibold text-[#F8FAFC]">
+                        {displayTitle}
+                      </p>
+                      <p className="tabular-nums text-xs text-[#8B94A7]">
                         {formatShortDateTimeId(job.updated_at || job.created_at)}
-                      </span>
+                      </p>
                     </div>
-                    <p className="mt-2.5 line-clamp-2 text-[15px] leading-snug font-semibold text-[#111827]">
-                      {displayTitle}
-                    </p>
-                    <div className="mt-2.5 flex items-center justify-between text-xs text-[#475569]">
-                      <span>{getModeLabel(job.mode)}</span>
-                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#111827]">
-                        <span>Buka</span>
-                        <ChevronRightIcon className="h-3.5 w-3.5 text-[#475569] transition-transform duration-150 group-hover:translate-x-0.5" />
-                      </span>
-                    </div>
+                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-[#A1A9BC]">
+                      <ChevronRightIcon className="h-4 w-4" />
+                    </span>
                   </Link>
                 </li>
               );

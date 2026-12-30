@@ -68,9 +68,11 @@ export async function GET(
     const url = new URL(req.url);
     const providerError = url.searchParams.get('error');
     if (providerError) {
-      const desc =
-        url.searchParams.get('error_description') ||
-        `Otorisasi ${meta.label} dibatalkan atau ditolak.`;
+      const rawDesc = url.searchParams.get('error_description') || '';
+      const combined = `${providerError} ${rawDesc}`;
+      const desc = /non_sandbox_target/i.test(combined)
+        ? 'Akun TikTok ini belum didaftarkan di Target Users pada TikTok Developer Sandbox. Tambahkan akun Anda di portal TikTok Sandbox terlebih dahulu.'
+        : rawDesc || `Otorisasi ${meta.label} dibatalkan atau ditolak.`;
       return redirectAndClearCookie(env.NEXT_PUBLIC_APP_URL, { error: desc });
     }
 

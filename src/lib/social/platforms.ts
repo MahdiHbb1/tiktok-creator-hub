@@ -35,7 +35,7 @@ export const SOCIAL_PLATFORM_CATALOG: readonly SocialPlatformMeta[] = [
     description: 'Publikasi video vertikal 9:16 dan slide foto langsung ke akun kreator.',
     authorizeUrl: 'https://www.tiktok.com/v2/auth/authorize/',
     tokenUrl: 'https://open.tiktokapis.com/v2/oauth/token/',
-    scopes: ['user.info.basic', 'video.publish', 'video.upload'],
+    scopes: ['user.info.basic', 'video.upload'],
     usesPkce: true,
     supportsVideo: true,
     supportsCarousel: true,

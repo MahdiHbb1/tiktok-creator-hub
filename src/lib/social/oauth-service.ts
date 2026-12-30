@@ -136,6 +136,27 @@ function readJsonRecord(raw: unknown): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
+function extractSafeProviderError(json: Record<string, unknown>): string | null {
+  const errObj = readJsonRecord(json.error);
+  const candidates = [
+    errObj.message,
+    json.error_description,
+    json.error_message,
+    json.message,
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      const cleaned = raw
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 140);
+      if (cleaned) return cleaned;
+    }
+  }
+  return null;
+}
+
 /**
  * Exchanges an OAuth authorization code for encrypted-ready platform tokens
  * and profile metadata across TikTok, Instagram, Facebook, Threads, and X.
@@ -174,7 +195,13 @@ export async function exchangeCodeForSocialProfile(
       typeof tokenJson.access_token === 'string' ? tokenJson.access_token : '';
     const openId = typeof tokenJson.open_id === 'string' ? tokenJson.open_id : '';
     if (!tokenRes.ok || !accessToken || !openId) {
-      throw new SocialOAuthError('Gagal menukar kode OAuth TikTok. Silakan coba lagi.', 502);
+      const reason = extractSafeProviderError(tokenJson);
+      throw new SocialOAuthError(
+        reason
+          ? `Gagal menukar kode OAuth TikTok (${reason}).`
+          : 'Gagal menukar kode OAuth TikTok. Silakan coba lagi.',
+        502,
+      );
     }
 
     let username: string | null = null;
@@ -238,7 +265,13 @@ export async function exchangeCodeForSocialProfile(
     const accessToken =
       typeof tokenJson.access_token === 'string' ? tokenJson.access_token : '';
     if (!tokenRes.ok || !accessToken) {
-      throw new SocialOAuthError('Gagal menukar kode OAuth X (Twitter). Silakan coba lagi.', 502);
+      const reason = extractSafeProviderError(tokenJson);
+      throw new SocialOAuthError(
+        reason
+          ? `Gagal menukar kode OAuth X (${reason}).`
+          : 'Gagal menukar kode OAuth X (Twitter). Silakan coba lagi.',
+        502,
+      );
     }
 
     const meRes = await fetchFn(
@@ -291,7 +324,13 @@ export async function exchangeCodeForSocialProfile(
         ? String(tokenJson.user_id)
         : '';
     if (!tokenRes.ok || !accessToken) {
-      throw new SocialOAuthError('Gagal menukar kode OAuth Threads. Silakan coba lagi.', 502);
+      const reason = extractSafeProviderError(tokenJson);
+      throw new SocialOAuthError(
+        reason
+          ? `Gagal menukar kode OAuth Threads (${reason}).`
+          : 'Gagal menukar kode OAuth Threads. Silakan coba lagi.',
+        502,
+      );
     }
 
     let expiresIn: unknown = tokenJson.expires_in;
@@ -365,8 +404,11 @@ export async function exchangeCodeForSocialProfile(
   let accessToken =
     typeof tokenJson.access_token === 'string' ? tokenJson.access_token : '';
   if (!tokenRes.ok || !accessToken) {
+    const reason = extractSafeProviderError(tokenJson);
     throw new SocialOAuthError(
-      `Gagal menukar kode OAuth ${meta.label}. Silakan coba lagi.`,
+      reason
+        ? `Gagal menukar kode OAuth ${meta.label} (${reason}).`
+        : `Gagal menukar kode OAuth ${meta.label}. Silakan coba lagi.`,
       502,
     );
   }

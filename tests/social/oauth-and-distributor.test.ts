@@ -89,6 +89,7 @@ describe('Fase B 5-platform OAuth state, URLs, and exchange', () => {
     expect(tiktokUrl.origin).toBe('https://www.tiktok.com');
     expect(tiktokUrl.searchParams.get('client_key')).toBe('tt-key');
     expect(tiktokUrl.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(tiktokUrl.searchParams.get('scope')).toBe('user.info.basic,video.upload');
 
     const xUrl = new URL(
       buildAuthorizationUrl('x', {
@@ -215,6 +216,26 @@ describe('Fase B 5-platform OAuth state, URLs, and exchange', () => {
     });
     expect(fbProfile.platformUserId).toBe('page-99');
     expect(fbProfile.username).toBe('Toko Kreator');
+
+    const badMetaFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            message: 'Error validating verification code. Redirect URI mismatch',
+          },
+        }),
+        { status: 400 },
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(
+      exchangeCodeForSocialProfile('instagram', {
+        code: 'bad-code',
+        redirectUri: 'https://app.example.com/api/social/oauth/instagram/callback',
+        creds: { clientId: 'mid', clientSecret: 'msec' },
+        fetchFn: badMetaFetch,
+      }),
+    ).rejects.toThrow(/Redirect URI mismatch/);
   });
 
   it('publishes video/carousel payloads to X, TikTok, Instagram, Facebook, and Threads', async () => {

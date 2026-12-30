@@ -8,27 +8,42 @@ import {
   searchFreeVerticalStockVideo,
 } from '@/lib/adapters/video/free-stock-video';
 import {
+  GEMINI_TTS_MASTER_STYLE_PROMPT,
   resolveGeminiVoiceName,
+  sanitizeTextForSpokenTts,
   synthesizeWithGeminiTts,
 } from '../../worker/tts-gemini';
 
 describe('Fase A free Gemini Flash TTS & vertical stock video B-roll', () => {
-  it('maps creator voices to expressive Gemini prebuilt voice names', () => {
+  it('maps creator voices to expressive Gemini prebuilt voice names and strips spoken meta tags', () => {
     expect(resolveGeminiVoiceName('id-ID-GadisNeural')).toBe('Kore');
     expect(resolveGeminiVoiceName('id-ID-ArdiNeural')).toBe('Puck');
     expect(resolveGeminiVoiceName('Aoede')).toBe('Aoede');
     expect(resolveGeminiVoiceName(undefined, 'Fenrir')).toBe('Fenrir');
+
+    expect(
+      sanitizeTextForSpokenTts(
+        'Rahasianya ada di hook [jeda singkat] bukan kameranya! [nada turun, lebih pelan]',
+      ),
+    ).toBe('Rahasianya ada di hook... bukan kameranya!');
   });
 
-  it('synthesizes Indonesian voiceover via Gemini Flash TTS PCM->MP3 and falls back cleanly on 429', async () => {
+  it('sends ONLY verbatim transcript in contents, style in systemInstruction, retries 400 without systemInstruction, and falls back to lite/null', async () => {
     const tmp = mkdtempSync(path.join(tmpdir(), 'tch-gem-tts-'));
     try {
       const pcmBytes = Buffer.alloc(600, 1);
       const okFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body ?? '{}')) as {
           contents?: Array<{ parts?: Array<{ text?: string }> }>;
+          systemInstruction?: { parts?: Array<{ text?: string }> };
         };
-        expect(body.contents?.[0]?.parts?.[0]?.text).toMatch(/Bahasa Indonesia/i);
+        expect(body.contents?.[0]?.parts?.[0]?.text).toBe(
+          'Review jujur serum harian ini bikin kulit cerah',
+        );
+        expect(body.contents?.[0]?.parts?.[0]?.text).not.toMatch(/Bacakan naskah/i);
+        expect(body.systemInstruction?.parts?.[0]?.text).toBe(
+          GEMINI_TTS_MASTER_STYLE_PROMPT,
+        );
         return new Response(
           JSON.stringify({
             candidates: [
@@ -75,6 +90,51 @@ describe('Fase A free Gemini Flash TTS & vertical stock video B-roll', () => {
         expect.arrayContaining(['-f', 's16le', '-ar', '24000']),
         expect.anything(),
       );
+
+      const retry400Bodies: Array<Record<string, unknown>> = [];
+      const rejectSysInstrFetch = vi.fn(
+        async (_url: string | URL | Request, init?: RequestInit) => {
+          const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          retry400Bodies.push(parsed);
+          if (parsed.systemInstruction) {
+            return new Response('systemInstruction unsupported', { status: 400 });
+          }
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: 'audio/L16;codec=pcm;rate=24000',
+                          data: pcmBytes.toString('base64'),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      ) as unknown as typeof fetch;
+
+      const retryRes = await synthesizeWithGeminiTts(
+        'Tes retry tanpa instruksi',
+        { apiKey: 'AIzaTestKey' },
+        tmp,
+        { fetchFn: rejectSysInstrFetch, execFileFn: execMock },
+      );
+      expect(retryRes).not.toBeNull();
+      expect(retry400Bodies.length).toBe(2);
+      expect(retry400Bodies[0].systemInstruction).toBeDefined();
+      expect(retry400Bodies[1].systemInstruction).toBeUndefined();
+      expect(
+        (retry400Bodies[1].contents as Array<{ parts: Array<{ text: string }> }>)[0]
+          .parts[0].text,
+      ).toBe('Tes retry tanpa instruksi');
 
       const calledUrls: string[] = [];
       const fallbackLiteFetch = vi.fn(async (url: string | URL | Request) => {

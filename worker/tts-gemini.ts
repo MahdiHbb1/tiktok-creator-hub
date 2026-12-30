@@ -5,6 +5,31 @@ import { buildProportionalWordTimings } from './tts-premium';
 
 export const DEFAULT_GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
 export const FALLBACK_GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+
+/**
+ * Master viral voiceover style & acoustic direction passed strictly via `systemInstruction`
+ * (never concatenated into `contents` so the model never reads meta-instructions aloud).
+ */
+export const GEMINI_TTS_MASTER_STYLE_PROMPT = [
+  'Speak ONLY the verbatim Indonesian transcript provided in the user message without adding, omitting, or reading any instructions aloud.',
+  'Delivery style: close-mic, intimate, and conversational Indonesian creator storyteller sharing an intriguing takeaway with a close friend.',
+  'Acoustic texture: warm low-end presence, crisp dry studio vocal clarity, zero room reverb.',
+  'Pacing & emotion: captivating, slightly brisk hook on the opening sentence, dynamic pacing that slows slightly with a grounded lower pitch before key reveals, subtle vocal smile and controlled enthusiasm on takeaways, and natural micro-pauses on ellipses and punctuation without sounding scripted or robotic.',
+].join(' ');
+
+/**
+ * Converts bracketed pause cues into ellipses and strips any remaining `[stage direction]`
+ * tags so TTS and subtitles stay strictly verbatim spoken copy.
+ */
+export function sanitizeTextForSpokenTts(raw: string): string {
+  return raw
+    .replace(/\[(?:jeda(?:\s+singkat|\s+panjang)?|pause|micro[- ]?pause)[^\]]*\]/gi, '... ')
+    .replace(/\[[^\]]+\]/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .replace(/\.{4,}/g, '...')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 const DEFAULT_TIMEOUT_MS = 25_000;
 const SAFE_MODEL_RE = /^[A-Za-z0-9._-]{3,80}$/;
 const ALLOWED_GEMINI_VOICES = new Set([
@@ -103,9 +128,9 @@ export async function synthesizeWithGeminiTts(
   outputDir: string,
   deps: GeminiTtsDeps,
 ): Promise<GeminiTtsResult | null> {
-  const cleanText = text.trim();
+  const spokenText = sanitizeTextForSpokenTts(text);
   const apiKey = config.apiKey?.trim();
-  if (!cleanText || !apiKey) {
+  if (!spokenText || !apiKey) {
     return null;
   }
 
@@ -120,17 +145,16 @@ export async function synthesizeWithGeminiTts(
   const voiceName = resolveGeminiVoiceName(config.voiceId, config.voiceName);
   const fetchFn = deps.fetchFn ?? fetch;
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const prompt = `Bacakan naskah berikut dalam Bahasa Indonesia yang natural, hangat, jelas, dan antusias seperti kreator konten profesional tanpa menambah atau mengurangi kata:\n\n${cleanText}`;
 
   try {
     let inlineData: { data?: unknown; mimeType?: unknown } | null = null;
-    for (const model of modelCandidates) {
+    outer: for (const model of modelCandidates) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetchFn(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
+      // Try with dedicated `systemInstruction` first; if the model rejects `systemInstruction` with HTTP 400,
+      // retry once sending ONLY the verbatim transcript in `contents` so instructions are NEVER spoken aloud.
+      for (const useSystemInstruction of [true, false]) {
+        const bodyPayload: Record<string, unknown> = {
+          contents: [{ parts: [{ text: spokenText }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: {
@@ -139,32 +163,47 @@ export async function synthesizeWithGeminiTts(
               },
             },
           },
-        }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-
-      if (!res.ok) {
-        continue;
-      }
-
-      const payload = (await res.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{
-              inlineData?: { data?: unknown; mimeType?: unknown };
-            }>;
+        };
+        if (useSystemInstruction) {
+          bodyPayload.systemInstruction = {
+            parts: [{ text: GEMINI_TTS_MASTER_STYLE_PROMPT }],
           };
-        }>;
-      };
-      const candidateInline =
-        payload.candidates?.[0]?.content?.parts?.find(
-          (p) =>
-            typeof p.inlineData?.data === 'string' &&
-            p.inlineData.data.length > 0,
-        )?.inlineData ?? null;
+        }
 
-      if (candidateInline && typeof candidateInline.data === 'string') {
-        inlineData = candidateInline;
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyPayload),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+
+        if (!res.ok) {
+          if (useSystemInstruction && res.status === 400) {
+            continue;
+          }
+          break;
+        }
+
+        const payload = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{
+                inlineData?: { data?: unknown; mimeType?: unknown };
+              }>;
+            };
+          }>;
+        };
+        const candidateInline =
+          payload.candidates?.[0]?.content?.parts?.find(
+            (p) =>
+              typeof p.inlineData?.data === 'string' &&
+              p.inlineData.data.length > 0,
+          )?.inlineData ?? null;
+
+        if (candidateInline && typeof candidateInline.data === 'string') {
+          inlineData = candidateInline;
+          break outer;
+        }
         break;
       }
     }
@@ -225,7 +264,7 @@ export async function synthesizeWithGeminiTts(
     }
 
     const durationSec = await probeAudioDurationSec(audioPath, deps.execFileFn);
-    const wordTimings = buildProportionalWordTimings(cleanText, durationSec);
+    const wordTimings = buildProportionalWordTimings(spokenText, durationSec);
 
     return { audioPath, wordTimings };
   } catch {

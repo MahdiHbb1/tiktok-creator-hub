@@ -195,6 +195,50 @@ textarea:disabled {
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes render-wave-flow {
+    0% {
+      stroke-dashoffset: 64;
+    }
+    100% {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes render-eq-bar {
+    0%,
+    100% {
+      transform: scaleY(0.28);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  @keyframes render-scan-sweep {
+    0% {
+      transform: translateX(-110%);
+    }
+    100% {
+      transform: translateX(260%);
+    }
+  }
+
+  .animate-render-wave {
+    stroke-dasharray: 10 6;
+    animation: render-wave-flow 1.8s linear infinite;
+  }
+
+  .animate-render-eq {
+    transform-origin: bottom;
+    animation: render-eq-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .animate-render-scan {
+    animation: render-scan-sweep 2.1s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

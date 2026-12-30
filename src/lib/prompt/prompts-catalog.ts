@@ -117,7 +117,7 @@ const AUDIO_MODE_GUIDANCE: Record<AudioMode, string> = {
   silent_or_native:
     'audio_mode=silent_or_native: teks utama tampil lewat on_screen_text singkat yang terbaca cepat tanpa bergantung pada voiceover panjang.',
   edge_tts:
-    'audio_mode=edge_tts: isi voiceover_script dan narration_text per scene dengan kalimat lisan singkat yang pas dibacakan TTS Bahasa Indonesia.',
+    'audio_mode=edge_tts: tulis voiceover_script dan narration_text seperti pencerita akrab yang berbicara satu-lawan-satu (hook 3 detik pembuka yang cepat & bikin penasaran, ritme kalimat pendek-sedang yang dinamis, gunakan tanda elipsis (...), tanda tanya (?), tanda seru (!), dan koma untuk jeda mikro natural sebelum poin kejutan). DILARANG menulis instruksi panggung dalam tanda kurung siku seperti [jeda singkat] atau [nada turun] agar naskah subtitle dan audio TTS 100% bersih verbatim.',
   creator_voice_note:
     'audio_mode=creator_voice_note: selaraskan script dengan gaya bicara asli rekaman suara kreator.',
 };

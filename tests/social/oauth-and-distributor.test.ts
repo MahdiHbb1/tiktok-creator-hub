@@ -113,13 +113,20 @@ describe('Fase B 5-platform OAuth state, URLs, and exchange', () => {
     expect(igUrl.origin).toBe('https://www.facebook.com');
     expect(igUrl.searchParams.get('scope')).toContain('instagram_content_publish');
 
+    expect(
+      resolvePlatformOAuthCredentials('threads', {
+        META_APP_ID: 'meta-id-should-not-fallback',
+        META_APP_SECRET: 'meta-secret-should-not-fallback',
+      }),
+    ).toBeNull();
+
     const threadsCreds = resolvePlatformOAuthCredentials('threads', {
-      META_APP_ID: 'fallback-meta',
-      META_APP_SECRET: 'fallback-secret',
+      THREADS_APP_ID: 'threads-app-id',
+      THREADS_APP_SECRET: 'threads-app-secret',
     });
     expect(threadsCreds).toEqual({
-      clientId: 'fallback-meta',
-      clientSecret: 'fallback-secret',
+      clientId: 'threads-app-id',
+      clientSecret: 'threads-app-secret',
     });
   });
 

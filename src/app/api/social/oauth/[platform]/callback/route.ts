@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { assertCanPublish, resolveAuthContext } from '@/lib/auth/session';
 import { createSupabaseAdminClient } from '@/lib/db/supabase-server';
@@ -16,6 +17,9 @@ import {
   getSocialPlatformMeta,
   resolvePlatformOAuthCredentials,
 } from '@/lib/social/platforms';
+
+const inflightOAuthExchanges = new Map<string, Promise<void>>();
+const RECENT_CONNECTION_RECOVERY_MS = 90_000;
 
 function readCookie(req: Request, name: string): string | null {
   const cookieHeader = req.headers.get('cookie');
@@ -53,7 +57,16 @@ export async function GET(
   req: Request,
   context: { params: Promise<{ platform: string }> },
 ): Promise<NextResponse> {
+  // Ignore browser/in-app-webview link prefetch probes so one-time OAuth codes are never burned early.
+  const purpose = (req.headers.get('purpose') || '').toLowerCase();
+  const secPurpose = (req.headers.get('sec-purpose') || '').toLowerCase();
+  if (purpose === 'prefetch' || secPurpose.includes('prefetch')) {
+    return new NextResponse(null, { status: 204 });
+  }
+
   const env = getEnv();
+  let resolvedPlatform: string | null = null;
+  let resolvedCreatorId: string | null = null;
   try {
     const { platform: rawPlatform } = await context.params;
     const parsed = SocialPlatformSchema.safeParse(rawPlatform);
@@ -63,6 +76,7 @@ export async function GET(
       });
     }
     const platform = parsed.data;
+    resolvedPlatform = platform;
     const meta = getSocialPlatformMeta(platform);
 
     const url = new URL(req.url);
@@ -86,6 +100,7 @@ export async function GET(
 
     const ctx = await resolveAuthContext(req);
     assertCanPublish(ctx);
+    resolvedCreatorId = ctx.effectiveCreatorId;
 
     const stateCookie = readCookie(req, OAUTH_STATE_COOKIE_NAME);
     const statePayload = verifySignedOAuthState(
@@ -112,20 +127,38 @@ export async function GET(
       platform,
       env.NEXT_PUBLIC_APP_URL,
     );
-    const profile = await exchangeCodeForSocialProfile(platform, {
-      code,
-      redirectUri,
-      codeVerifier: statePayload.codeVerifier,
-      creds,
-    });
 
-    const admin = createSupabaseAdminClient(env);
-    await upsertSocialConnection(
-      admin,
-      ctx.effectiveCreatorId,
-      profile,
-      env.TOKEN_ENCRYPTION_KEY,
-    );
+    const lockKey = createHash('sha256')
+      .update(`${platform}:${code}`, 'utf8')
+      .digest('hex');
+
+    let exchangePromise = inflightOAuthExchanges.get(lockKey);
+    if (!exchangePromise) {
+      exchangePromise = (async () => {
+        const profile = await exchangeCodeForSocialProfile(platform, {
+          code,
+          redirectUri,
+          codeVerifier: statePayload.codeVerifier,
+          creds,
+        });
+
+        const admin = createSupabaseAdminClient(env);
+        await upsertSocialConnection(
+          admin,
+          ctx.effectiveCreatorId,
+          profile,
+          env.TOKEN_ENCRYPTION_KEY,
+        );
+      })();
+      inflightOAuthExchanges.set(lockKey, exchangePromise);
+      setTimeout(() => {
+        if (inflightOAuthExchanges.get(lockKey) === exchangePromise) {
+          inflightOAuthExchanges.delete(lockKey);
+        }
+      }, 30_000).unref?.();
+    }
+
+    await exchangePromise;
 
     return redirectAndClearCookie(env.NEXT_PUBLIC_APP_URL, {
       connected: platform,
@@ -135,6 +168,42 @@ export async function GET(
       err instanceof Error
         ? err.message
         : 'Gagal menyelesaikan koneksi akun sosial.';
+
+    // Cross-instance serverless recovery: if Meta fired duplicate mobile callbacks and the sibling
+    // instance already saved an active connection within the last 90 seconds, treat as success.
+    if (
+      resolvedPlatform &&
+      resolvedCreatorId &&
+      /authorization code has been used|code.*used/i.test(message)
+    ) {
+      try {
+        const admin = createSupabaseAdminClient(env);
+        const { data } = await admin
+          .from('social_connections')
+          .select('is_active, updated_at')
+          .eq('creator_id', resolvedCreatorId)
+          .eq('platform', resolvedPlatform)
+          .eq('is_active', true)
+          .maybeSingle();
+
+        const updatedMs =
+          typeof data?.updated_at === 'string'
+            ? Date.parse(data.updated_at)
+            : NaN;
+        if (
+          data?.is_active &&
+          Number.isFinite(updatedMs) &&
+          Date.now() - updatedMs < RECENT_CONNECTION_RECOVERY_MS
+        ) {
+          return redirectAndClearCookie(env.NEXT_PUBLIC_APP_URL, {
+            connected: resolvedPlatform,
+          });
+        }
+      } catch {
+        // Fall through to normal error redirect
+      }
+    }
+
     return redirectAndClearCookie(env.NEXT_PUBLIC_APP_URL, { error: message });
   }
 }

@@ -87,7 +87,7 @@ export const SOCIAL_PLATFORM_CATALOG: readonly SocialPlatformMeta[] = [
     usesPkce: false,
     supportsVideo: true,
     supportsCarousel: true,
-    envHint: 'THREADS_APP_ID & THREADS_APP_SECRET (atau fallback META_APP_ID)',
+    envHint: 'THREADS_APP_ID & THREADS_APP_SECRET (dari Use Case Threads API di Meta Developer)',
   },
   {
     platform: 'x',
@@ -148,10 +148,9 @@ export function resolvePlatformOAuthCredentials(
       return clientId && clientSecret ? { clientId, clientSecret } : null;
     }
     case 'threads': {
-      const clientId =
-        env.THREADS_APP_ID?.trim() || env.META_APP_ID?.trim();
-      const clientSecret =
-        env.THREADS_APP_SECRET?.trim() || env.META_APP_SECRET?.trim();
+      // Threads API requires its own dedicated Threads App ID & Secret (META_APP_ID causes "Ada masalah" on threads.net).
+      const clientId = env.THREADS_APP_ID?.trim();
+      const clientSecret = env.THREADS_APP_SECRET?.trim();
       return clientId && clientSecret ? { clientId, clientSecret } : null;
     }
     case 'x': {

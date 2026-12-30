@@ -26,6 +26,7 @@ import {
 import { PaymentModal } from '@/components/billing/PaymentModal';
 import { CarouselPreviewPanel } from '@/components/jobs/CarouselPreviewPanel';
 import { MultiPlatformPublishPanel } from '@/components/jobs/MultiPlatformPublishPanel';
+import { RenderPipelineLoader } from '@/components/jobs/RenderPipelineLoader';
 import { isCarouselJob } from '@/lib/media/carousel-slide';
 import {
   apiFetch,
@@ -720,22 +721,12 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'idea_received' ? (
-        <section className="surface-card space-y-3 rounded-[24px] p-5">
-          <h2 className="text-base font-bold text-[#F8FAFC]">
-            Sedang Menyusun Draf Naskah...
-          </h2>
-          <p className="text-xs leading-relaxed text-[#A1A9BC]">
-            Ide Anda sedang diproses sesuai gaya bahasa kreator. Halaman ini diperbarui otomatis.
-          </p>
-          <button
-            type="button"
-            onClick={() => void loadJobBundle()}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117]"
-          >
-            <RefreshIcon className="h-3.5 w-3.5" />
-            <span>Segarkan Status</span>
-          </button>
-        </section>
+        <RenderPipelineLoader
+          variant="idea"
+          startedAtIso={job.updated_at}
+          onRefresh={() => void loadJobBundle()}
+          refreshLabel="Segarkan Status"
+        />
       ) : null}
 
       {job.status === 'awaiting_script_approval' ? (
@@ -820,6 +811,16 @@ export default function JobStudioPage() {
         />
       ) : null}
 
+      {job.status === 'generating_visuals' ? (
+        <RenderPipelineLoader
+          variant="visuals"
+          startedAtIso={job.updated_at}
+          sceneCount={scenes.length}
+          onRefresh={() => void loadJobBundle()}
+          refreshLabel="Segarkan Status"
+        />
+      ) : null}
+
       {job.status === 'generating_visuals' ||
       job.status === 'awaiting_visual_approval' ? (
         <div className="space-y-4">
@@ -885,25 +886,13 @@ export default function JobStudioPage() {
       />
 
       {job.status === 'rendering_video' ? (
-        <section className="surface-card space-y-3 rounded-[24px] border border-sky-400/30/80 p-5">
-          <span className="inline-flex rounded-lg border border-sky-400/30 bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-200">
-            Merender Video 9:16
-          </span>
-          <h2 className="text-base font-bold text-[#F8FAFC]">
-            Video Anda Sedang Dirakit...
-          </h2>
-          <p className="text-xs leading-relaxed text-[#A1A9BC]">
-            Worker menggabungkan visual, suara, dan subtitle secara paralel. Notifikasi akan dikirim segera setelah video siap.
-          </p>
-          <button
-            type="button"
-            onClick={() => void loadJobBundle()}
-            className="pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/15 bg-[#1A1E29] px-4 py-2 text-xs font-semibold text-[#F8FAFC] hover:bg-[#0E1117]"
-          >
-            <RefreshIcon className="h-3.5 w-3.5" />
-            <span>Cek Status Render Sekarang</span>
-          </button>
-        </section>
+        <RenderPipelineLoader
+          variant="render"
+          startedAtIso={job.updated_at}
+          sceneCount={scenes.length}
+          onRefresh={() => void loadJobBundle()}
+          refreshLabel="Cek Status Render Sekarang"
+        />
       ) : null}
 
       {job.status === 'awaiting_video_approval' ||
@@ -962,16 +951,16 @@ export default function JobStudioPage() {
       ) : null}
 
       {job.status === 'failed' ? (
-        <section className="space-y-3 rounded-[24px] border border-rose-400/30 bg-rose-500/15/85 p-5">
-          <h2 className="text-base font-bold text-rose-950">
+        <section className="space-y-3 rounded-[24px] border border-rose-400/35 bg-[#1B1117] p-5">
+          <h2 className="text-base font-bold text-rose-100">
             Proses Terhenti Sementara
           </h2>
-          <p className="text-xs leading-relaxed text-rose-200">
+          <p className="break-words rounded-[14px] border border-rose-400/20 bg-[#120C10] p-3 text-xs leading-relaxed text-rose-100/95">
             {job.error_message ||
               'Terjadi kendala saat memproses proyek ini. Coba ulangi dari tahap terakhir.'}
           </p>
           {job.last_failed_stage ? (
-            <p className="text-xs font-medium text-rose-800">
+            <p className="text-xs font-semibold text-rose-200">
               Tahap terakhir: {JOB_STATUS_META[job.last_failed_stage as JobDetailDto['status']]?.label ?? job.last_failed_stage}
             </p>
           ) : null}

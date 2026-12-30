@@ -73,12 +73,16 @@ jobs:
             ~/.cache/ms-playwright
           key: render-playwright-${{ runner.os }}-v2
 
-      - name: Install Playwright Chromium for HTML motion cards
-        if: steps.cache-pw.outputs.cache-hit != 'true'
+      - name: Install and verify Playwright Chromium for HTML motion cards
         run: |
-          mkdir -p /tmp/pw-runner
-          npm --prefix /tmp/pw-runner install --no-audit --no-fund playwright
-          /tmp/pw-runner/node_modules/.bin/playwright install chromium
+          if [ ! -d /tmp/pw-runner/node_modules/playwright ]; then
+            mkdir -p /tmp/pw-runner
+            npm --prefix /tmp/pw-runner install --no-audit --no-fund playwright
+          fi
+          if [ ! -d ~/.cache/ms-playwright ] || [ -z "$(ls -A ~/.cache/ms-playwright 2>/dev/null)" ]; then
+            /tmp/pw-runner/node_modules/.bin/playwright install chromium
+          fi
+          node -e "require('/tmp/pw-runner/node_modules/playwright'); console.log('Playwright verified OK');"
 
       - name: Execute stateless render worker
         env:
@@ -87,5 +91,6 @@ jobs:
           MANIFEST_URL: ${{ inputs.manifest_url }}
           CALLBACK_URL: ${{ inputs.callback_url }}
           NODE_PATH: /tmp/pw-runner/node_modules
+          PLAYWRIGHT_MODULE_PATH: /tmp/pw-runner/node_modules/playwright
           RENDER_CALLBACK_SECRET: ${{ secrets.RENDER_CALLBACK_SECRET }}
         run: npx tsx worker/render.ts

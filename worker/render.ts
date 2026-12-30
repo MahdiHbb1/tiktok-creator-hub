@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import {
   copyFileSync,
   existsSync,
@@ -127,16 +128,81 @@ function defaultExecFile(
   });
 }
 
-async function defaultLaunchBrowser(): Promise<PlaywrightBrowserLike> {
-  const pkgName = 'playwright';
-  const pw = (await import(pkgName)) as {
-    chromium: {
-      launch: (opts: {
-        headless: boolean;
-        args: string[];
-      }) => Promise<PlaywrightBrowserLike>;
-    };
+export interface PlaywrightModuleLike {
+  chromium: {
+    launch: (opts: {
+      headless: boolean;
+      args: string[];
+    }) => Promise<PlaywrightBrowserLike>;
   };
+}
+
+/**
+ * Resolves Playwright across `PLAYWRIGHT_MODULE_PATH`, `NODE_PATH` (which Node ESM `import()` ignores),
+ * and standard module resolution via `createRequire`.
+ */
+export async function resolvePlaywrightModule(
+  env: Record<string, string | undefined> = process.env,
+): Promise<PlaywrightModuleLike> {
+  const requireFn = createRequire(import.meta.url);
+  const candidates: string[] = [];
+
+  const explicitPath = env.PLAYWRIGHT_MODULE_PATH?.trim();
+  if (explicitPath) {
+    candidates.push(explicitPath);
+  }
+
+  const rawNodePath = env.NODE_PATH?.trim();
+  if (rawNodePath) {
+    for (const dir of rawNodePath.split(path.delimiter)) {
+      const cleanDir = dir.trim();
+      if (cleanDir) {
+        candidates.push(path.join(cleanDir, 'playwright'));
+      }
+    }
+  }
+
+  candidates.push('playwright');
+
+  const searched: string[] = [];
+  for (const candidate of candidates) {
+    searched.push(candidate);
+    if (candidate !== 'playwright' && !existsSync(candidate)) {
+      continue;
+    }
+    try {
+      const mod = requireFn(candidate) as Partial<PlaywrightModuleLike> & {
+        default?: Partial<PlaywrightModuleLike>;
+      };
+      const resolved = mod?.chromium ? mod : mod?.default;
+      if (resolved?.chromium && typeof resolved.chromium.launch === 'function') {
+        return resolved as PlaywrightModuleLike;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  try {
+    const pkgName = 'playwright';
+    const mod = (await import(pkgName)) as Partial<PlaywrightModuleLike> & {
+      default?: Partial<PlaywrightModuleLike>;
+    };
+    const resolved = mod?.chromium ? mod : mod?.default;
+    if (resolved?.chromium && typeof resolved.chromium.launch === 'function') {
+      return resolved as PlaywrightModuleLike;
+    }
+  } catch {
+    // Fall through to descriptive error below
+  }
+
+  throw new Error(
+    `Playwright module not found. Searched: ${searched.join(', ')}. Install playwright or set PLAYWRIGHT_MODULE_PATH.`,
+  );
+}
+
+async function defaultLaunchBrowser(): Promise<PlaywrightBrowserLike> {
+  const pw = await resolvePlaywrightModule();
   return pw.chromium.launch({
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
